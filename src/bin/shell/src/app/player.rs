@@ -175,6 +175,8 @@ impl Shell {
 
     pub(super) fn player_event(&mut self, ev: PlayerEvent) {
         match ev {
+            PlayerEvent::HdmiStatus { request_id, status } => self.hdmi_status(request_id, status),
+            PlayerEvent::HdmiVideo { request_id, path } => self.hdmi_video(request_id, &path),
             PlayerEvent::Video { path, .. } => {
                 if self.nav.screen == Screen::Player {
                     self.host.video(Some(&path));

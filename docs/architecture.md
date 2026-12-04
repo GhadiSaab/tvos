@@ -12,7 +12,7 @@ settings we control; own the code wherever policy lives.
 | Firmware / boot | UEFI boots the kernel's EFI stub directly (no menu); QEMU boots `-kernel` | board config |
 | Kernel | tinyconfig + shared and per-board fragments, no modules; firmware built in | `external/board/{common,*}/linux.fragment`, `firmware.list` |
 | PID 1 | `tvos-init`: mounts, ordered start, supervision, shutdown | `/etc/tvos/services.toml` |
-| Policy | display modes, audio formats, storage, keymaps | `policy/*.toml` |
+| Policy | display modes, audio formats, storage, HDMI capture, keymaps | `policy/*.toml` |
 | Services | `shell`, `player`, `netd`, `btd`, `devd`, `audiod`, `cecd` | our code |
 | Third-party daemons | `dbus-daemon`, `iwd` (Wi-Fi), `bluetoothd` (BlueZ), `bluealsa` (A2DP) | started and supervised by init; driven by netd, btd and audiod |
 | UI | Slint, used only as a renderer; we own KMS and evdev | `src/ui/*.slint` |
@@ -41,6 +41,12 @@ settings we control; own the code wherever policy lives.
   shared frame ring and sends position and stream info; the shell shows
   each frame when it is due and decides display mode changes (decisions
   0003, 0004, 0007).
+* devd discovers HDMI capture devices and paired ALSA capture inputs from
+  kernel uevents and publishes each complete inventory change. The
+  player's live session sends the newest V4L2 frame through the shared
+  video ring and forwards short PCM chunks to audiod's active output
+  (decision 0021). Device, settings and service updates wake their
+  consumers rather than being polled (decision 0020).
 * A service that exits is restarted by init with backoff (100 ms doubling
   to 10 s). The shell is started first so the splash is on screen within a
   second of the kernel handing over.
@@ -115,7 +121,7 @@ Stated plainly so nothing pretends otherwise:
   curves, HLG, drivers without the VA-API filter (AMD) and frames that
   can't go on a display plane use the CPU (decisions 0012, 0017).
 * **A media library, search, profiles, a photo viewer.** The only apps
-  are Files and Settings.
+  are Files, Settings and HDMI.
 * **UI sounds.**
 * **Updates** (A/B with RAUC or SWUpdate).
 * **Raspberry Pi 5 target.** Only the board notes exist.

@@ -4310,6 +4310,7 @@ version = "0.1.0"
 dependencies = [
  "cc",
  "libc",
+ "tvos-ipc",
 ]
 
 [[package]]
@@ -4353,6 +4354,7 @@ dependencies = [
  "log",
  "tvos-ipc",
  "tvos-policy",
+ "tvos-v4l2",
 ]
 
 [[package]]
@@ -4431,6 +4433,7 @@ dependencies = [
  "tvos-media",
  "tvos-policy",
  "tvos-settings",
+ "tvos-v4l2",
 ]
 
 [[package]]
@@ -4472,6 +4475,15 @@ dependencies = [
  "tvos-media",
  "tvos-policy",
  "tvos-settings",
+]
+
+[[package]]
+name = "tvos-v4l2"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "libc",
+ "tvos-ipc",
 ]
 
 [[package]]

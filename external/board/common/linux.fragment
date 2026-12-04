@@ -192,3 +192,9 @@ CONFIG_UHID=y
 # AVRCP: headphone media buttons become key events (uinput).
 CONFIG_INPUT_MISC=y
 CONFIG_INPUT_UINPUT=y
+
+# --- HDMI input: streaming V4L2 + USB UVC (decision 0021) ---
+CONFIG_MEDIA_CAMERA_SUPPORT=y
+CONFIG_VIDEO_DEV=y
+CONFIG_MEDIA_USB_SUPPORT=y
+CONFIG_USB_VIDEO_CLASS=y

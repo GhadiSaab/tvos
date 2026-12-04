@@ -10,21 +10,57 @@
 //! published to subscribers as a volume list. Without it (development) it
 //! only reports.
 
+mod hdmi;
 mod storage;
 
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use tvos_ipc::*;
-use tvos_policy::StoragePolicy;
+use tvos_policy::{HdmiPolicy, StoragePolicy};
 
-type Volumes = Arc<Mutex<Vec<Volume>>>;
+#[derive(Default)]
+struct Inventory {
+    volumes: Vec<Volume>,
+    inputs: Vec<HdmiInput>,
+}
 
-/// Replace the published volume list and tell every subscriber.
-fn publish(volumes: &Volumes, subs: &Publisher, list: Vec<Volume>) {
-    let mut v = volumes.lock().unwrap();
-    *v = list;
-    subs.publish(&DevEvent::Volumes { volumes: v.clone() });
+impl Inventory {
+    fn snapshots(&self) -> [DevEvent; 2] {
+        [
+            DevEvent::Volumes {
+                volumes: self.volumes.clone(),
+            },
+            DevEvent::HdmiInputs {
+                inputs: self.inputs.clone(),
+            },
+        ]
+    }
+
+    fn update_inputs(&mut self, subs: &Publisher, inputs: Vec<HdmiInput>) {
+        if self.inputs == inputs {
+            return;
+        }
+        log::info!(
+            "HDMI inputs: {}",
+            inputs
+                .iter()
+                .map(|i| i.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        self.inputs = inputs;
+        subs.publish(&DevEvent::HdmiInputs {
+            inputs: self.inputs.clone(),
+        });
+    }
+
+    fn update_volumes(&mut self, subs: &Publisher, volumes: Vec<Volume>) {
+        self.volumes = volumes;
+        subs.publish(&DevEvent::Volumes {
+            volumes: self.volumes.clone(),
+        });
+    }
 }
 
 /// Interface classes from a device's `descriptors` sysfs file (the device
@@ -141,28 +177,11 @@ fn main() {
             std::process::exit(1);
         }
     };
+    let hdmi_policy = HdmiPolicy::load().unwrap_or_else(|e| {
+        log::error!("{e}");
+        std::process::exit(1);
+    });
     let subs = Publisher::new();
-    let volumes: Volumes = Arc::new(Mutex::new(Vec::new()));
-
-    {
-        let subs = subs.clone();
-        let volumes = volumes.clone();
-        std::thread::spawn(move || {
-            let server = match Server::bind("devd") {
-                Ok(s) => s,
-                Err(e) => return log::error!("cannot bind socket: {e}"),
-            };
-            server.serve(move |mut c| {
-                if let Ok(Some(DevRequest::Subscribe)) = c.recv::<DevRequest>() {
-                    // Under the volumes lock, as in publish: nothing
-                    // published in between is missed.
-                    let v = volumes.lock().unwrap();
-                    subs.subscribe(&c, &DevEvent::Volumes { volumes: v.clone() });
-                }
-            });
-        });
-    }
-
     let fd = match netlink_socket() {
         Ok(fd) => fd,
         Err(e) => {
@@ -170,25 +189,61 @@ fn main() {
             std::process::exit(1);
         }
     };
-    // Open the socket before coldplug so nothing plugged in meanwhile is missed.
+    // Subscribe to the kernel before coldplug. Clients get both complete
+    // snapshots together once scanning is done.
     coldplug();
     if !manage {
         log::info!("observe-only mode (pass --manage to mount drives)");
     }
     let mut storage = storage::Storage::new(storage_policy, manage);
     storage.scan();
-    publish(&volumes, &subs, storage.volumes());
+    let mut initial = Inventory {
+        volumes: storage.volumes(),
+        ..Inventory::default()
+    };
+    initial.update_inputs(&subs, hdmi::scan(&hdmi_policy));
+    let inventory = Arc::new(Mutex::new(initial));
+
+    {
+        let subs = subs.clone();
+        let inventory = inventory.clone();
+        std::thread::spawn(move || {
+            let server = match Server::bind("devd") {
+                Ok(s) => s,
+                Err(e) => return log::error!("cannot bind socket: {e}"),
+            };
+            server.serve(move |mut c| {
+                if let Ok(Some(DevRequest::Subscribe)) = c.recv::<DevRequest>() {
+                    let inventory = inventory.lock().unwrap();
+                    subs.subscribe_with(&c, &inventory.snapshots());
+                }
+            });
+        });
+    }
 
     let mut buf = vec![0u8; 8192];
     // Volume changes are published once per burst of uevents (a stick with
     // two partitions is one change for the user, not two).
     let mut dirty = false;
+    let mut inputs_dirty = false;
     loop {
-        if dirty {
-            let mut pfd = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
+        if dirty || inputs_dirty {
+            let mut pfd = libc::pollfd {
+                fd,
+                events: libc::POLLIN,
+                revents: 0,
+            };
             if unsafe { libc::poll(&mut pfd, 1, 300) } == 0 {
-                publish(&volumes, &subs, storage.volumes());
+                let inputs = inputs_dirty.then(|| hdmi::scan(&hdmi_policy));
+                let mut inv = inventory.lock().unwrap();
+                if let Some(inputs) = inputs {
+                    inv.update_inputs(&subs, inputs);
+                }
+                if dirty {
+                    inv.update_volumes(&subs, storage.volumes());
+                }
                 dirty = false;
+                inputs_dirty = false;
                 continue;
             }
         }
@@ -198,11 +253,21 @@ fn main() {
                 // Uevents were lost: a drive may have come or gone unseen.
                 log::warn!("netlink: uevents lost; looking at the drives again");
                 dirty |= storage.rescan();
+                inputs_dirty = true;
             }
             continue;
         }
         let Some(ev) = parse_uevent(&buf[..n as usize]) else { continue };
         let get = |k: &str| ev.get(k).map(String::as_str).unwrap_or("");
+        if matches!(get("SUBSYSTEM"), "video4linux" | "sound")
+            && matches!(
+                get("ACTION"),
+                "add" | "remove" | "change" | "bind" | "unbind"
+            )
+        {
+            inputs_dirty = true;
+            continue;
+        }
         if get("SUBSYSTEM") == "block" {
             let name = get("DEVNAME").trim_start_matches("/dev/");
             let changed = match get("ACTION") {

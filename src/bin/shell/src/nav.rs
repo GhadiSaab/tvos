@@ -19,6 +19,7 @@ pub enum Screen {
     Choice,
     /// Text entry with the on-screen keyboard (Wi-Fi password).
     Keyboard,
+    Hdmi,
 }
 
 impl Screen {
@@ -32,6 +33,7 @@ impl Screen {
             Screen::Files => 5,
             Screen::Choice => 6,
             Screen::Keyboard => 7,
+            Screen::Hdmi => 8,
         }
     }
 }
@@ -121,6 +123,7 @@ pub struct Counts {
     pub files_volumes: usize,
     pub files_rows: usize,
     pub files_depth: usize,
+    pub hdmi_inputs: usize,
     /// Options on the Choice screen; `false` = unavailable (greyed out,
     /// focus skips it).
     pub choice_enabled: Vec<bool>,
@@ -161,6 +164,7 @@ pub enum Effect {
     Pause,
     Seek(i64),
     StopPlayback,
+    SelectHdmi(usize),
     Sleep,
     Restart,
     Poweroff,
@@ -190,6 +194,9 @@ pub enum Effect {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Nav {
     pub screen: Screen,
+    pub hdmi_focus: usize,
+    pub hdmi_selected: bool,
+    pub hdmi_info: bool,
     pub quick_open: bool,
     pub dialog: Option<Dialog>,
     pub home_zone: HomeZone,
@@ -243,6 +250,9 @@ impl Nav {
     pub fn new() -> Self {
         Self {
             screen: Screen::Splash,
+            hdmi_focus: 0,
+            hdmi_selected: false,
+            hdmi_info: false,
             quick_open: false,
             dialog: None,
             home_zone: HomeZone::Apps,
@@ -326,6 +336,14 @@ impl Nav {
         self.go(Screen::Files);
     }
 
+    pub fn open_hdmi(&mut self) {
+        self.quick_open = false;
+        self.hdmi_focus = 0;
+        self.hdmi_selected = false;
+        self.hdmi_info = false;
+        self.go(Screen::Hdmi);
+    }
+
     /// Open the Choice screen with focus on option `focus` (the current one).
     pub fn open_choice(&mut self, focus: usize) {
         self.choice_focus = focus;
@@ -392,6 +410,7 @@ impl Nav {
         }
         clamp(&mut self.files_volume, c.files_volumes);
         clamp(&mut self.files_row, c.files_rows);
+        clamp(&mut self.hdmi_focus, c.hdmi_inputs);
         // An empty sub-folder keeps focus in the listing so Back reaches the
         // parent; an empty drive root (or no drive) hands it to the drives.
         if self.files_in_list && (c.files_volumes == 0 || (c.files_rows == 0 && c.files_depth == 0)) {
@@ -441,7 +460,27 @@ impl Nav {
             Screen::Files => self.handle_files(action, c),
             Screen::Choice => self.handle_choice(action, c),
             Screen::Keyboard => self.handle_keyboard(action, c),
+            Screen::Hdmi => self.handle_hdmi(action, c),
         }
+    }
+
+    fn handle_hdmi(&mut self, action: Action, c: &Counts) -> Vec<Effect> {
+        match action {
+            Action::Back if self.hdmi_info => self.hdmi_info = false,
+            Action::Back => self.go_back(),
+            Action::Info if self.hdmi_selected => self.hdmi_info = !self.hdmi_info,
+            Action::Up | Action::Down if !self.hdmi_selected => {
+                let delta = if action == Action::Up { -1 } else { 1 };
+                if let Some(i) = step(self.hdmi_focus, c.hdmi_inputs, delta) {
+                    self.hdmi_focus = i;
+                }
+            }
+            Action::Ok if !self.hdmi_selected && self.hdmi_focus < c.hdmi_inputs => {
+                return vec![Effect::SelectHdmi(self.hdmi_focus)]
+            }
+            _ => return vec![],
+        }
+        vec![Effect::Moved]
     }
 
     fn handle_keyboard(&mut self, action: Action, c: &Counts) -> Vec<Effect> {
@@ -921,6 +960,7 @@ mod tests {
             files_volumes: 2,
             files_rows: 3,
             files_depth: 0,
+            hdmi_inputs: 0,
             choice_enabled: vec![true, false, true],
             quick_audio: vec![true, true, false, true],
             notifications: 3,
@@ -1327,5 +1367,40 @@ mod tests {
         c.setting_rows = 2;
         n.clamp(&c);
         assert_eq!(n.settings_row, 1);
+    }
+
+    #[test]
+    fn empty_hdmi_waits_and_picker_follows_connected_devices() {
+        let mut nav = Nav::new();
+        nav.splash_done();
+        nav.open_all_apps();
+        nav.open_hdmi();
+        let mut counts = counts();
+        assert_eq!(nav.handle(Action::Ok, &counts), []);
+        counts.hdmi_inputs = 2;
+        nav.handle(Action::Down, &counts);
+        assert_eq!(nav.handle(Action::Ok, &counts), [Effect::SelectHdmi(1)]);
+        counts.hdmi_inputs = 1;
+        nav.clamp(&counts);
+        assert_eq!(nav.hdmi_focus, 0);
+        nav.handle(Action::Back, &counts);
+        assert_eq!(nav.screen, Screen::AllApps);
+    }
+
+    #[test]
+    fn live_info_back_and_home_keep_global_volume_actions() {
+        let mut nav = Nav::new();
+        nav.splash_done();
+        nav.open_hdmi();
+        nav.hdmi_selected = true;
+        let counts = counts();
+        nav.handle(Action::Info, &counts);
+        assert!(nav.hdmi_info);
+        assert_eq!(nav.handle(Action::VolumeUp, &counts), [Effect::Volume(1)]);
+        nav.handle(Action::Back, &counts);
+        assert!(!nav.hdmi_info);
+        assert_eq!(nav.screen, Screen::Hdmi);
+        nav.handle(Action::Home, &counts);
+        assert_eq!(nav.screen, Screen::Home);
     }
 }

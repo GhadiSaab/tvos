@@ -33,7 +33,8 @@ screenshots: build
     TVOS_FEATURED_DIR=assets/featured \
     src/target/debug/tvos-shell --backend headless --script \
       "shot:shots/splash.png boot shot:shots/home.png menu shot:shots/quick.png back \
-       up right ok shot:shots/settings.png"
+       up right ok shot:shots/settings.png home right right ok shot:shots/hdmi.png \
+       hdmi-inputs:1 hdmi-signal info shot:shots/hdmi-info.png"
 
 # Configure a board's Buildroot output directory: qemu, amd, intel, or a
 # development variant (amd-dev, intel-dev).

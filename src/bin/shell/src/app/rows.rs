@@ -1136,7 +1136,11 @@ impl Shell {
                 let lines = crate::diagnostics::display_lines(display.as_deref())
                     .into_iter()
                     .chain(crate::diagnostics::audio_lines(self.audio.as_ref()))
-                    .chain(crate::diagnostics::bt_lines(self.bt.as_ref()));
+                    .chain(crate::diagnostics::bt_lines(self.bt.as_ref()))
+                    .chain(crate::diagnostics::hdmi_lines(
+                        &self.hdmi.inputs,
+                        self.hdmi.last_signal.as_ref(),
+                    ));
                 for l in lines {
                     let r = rows.info(&l.label, l.value);
                     r.header = l.header.into();

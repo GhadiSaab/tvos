@@ -3,6 +3,7 @@
 // headers and libraries; on a desktop, the system's.
 fn main() {
     println!("cargo:rerun-if-changed=csrc/tav.c");
+    println!("cargo:rerun-if-changed=csrc/live.c");
     println!("cargo:rerun-if-changed=csrc/tav.h");
     println!("cargo:rerun-if-changed=csrc/tonemap.c");
     println!("cargo:rerun-if-changed=csrc/tonemap.h");
@@ -12,7 +13,12 @@ fn main() {
     // are always converted by the CPU.
     let vaapi = cc::Build::new().file("csrc/va_probe.c").cargo_metadata(false).cargo_warnings(false).try_compile("tav_va_probe").is_ok();
     let mut build = cc::Build::new();
-    build.file("csrc/tav.c").file("csrc/tonemap.c").include("csrc").warnings(true);
+    build
+        .file("csrc/tav.c")
+        .file("csrc/live.c")
+        .file("csrc/tonemap.c")
+        .include("csrc")
+        .warnings(true);
     if vaapi {
         build.define("TAV_VAAPI", None);
     }

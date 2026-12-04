@@ -24,7 +24,8 @@ Every behaviour of the box is a decision written down in this repository,
 with its reasons: see the [decision records](docs/decisions/).
 
 > [!WARNING]
-> TV OS is experimental. The only apps are Files and Settings: there are no
+> TV OS is experimental. The built-in apps are Files, Settings and HDMI:
+> there are no
 > streaming apps, no media library and no automatic updates yet. See
 > [what's missing](#not-yet).
 
@@ -71,7 +72,6 @@ replay its journal, so don't boot the stick on a PC whose Linux is hibernated.
 Download the image for your board from the
 [latest release](https://github.com/RichardDorian/tvos/releases/latest), then
 write it to a stick:
-
 ```sh
 lsblk                                # find the stick; check its size and name
 sudo umount /dev/sdX*                # if any of its partitions are mounted
@@ -93,6 +93,7 @@ PC's boot menu, often F12, F10 or Esc.
 | **Picture** | Refresh rate matched to the content, VRR where the GPU drives it ([0004](docs/decisions/0004-refresh-rate.md)); HDR10 and HLG output ([0013](docs/decisions/0013-hdr-output.md)), or tone mapping with four curves on SDR screens ([0012](docs/decisions/0012-tone-mapping.md)); on Intel, GPU-decoded frames go to a display plane without a copy ([0017](docs/decisions/0017-video-planes.md)) |
 | **Sound** | Dolby Digital, Dolby Digital Plus, TrueHD, DTS and DTS-HD passthrough over HDMI ([0014](docs/decisions/0014-audio-passthrough.md)); HDMI, analog, USB and Bluetooth outputs, each with its own settings ([0010](docs/decisions/0010-audio-per-device.md)); volume of outputs that get PCM only ([0015](docs/decisions/0015-volume.md)), otherwise on the TV or receiver |
 | **Playback** | One FFmpeg-based player with our own clock and A/V sync; audio and subtitle track choice ([0003](docs/decisions/0003-player.md)) |
+| **HDMI input** | Watch an unencrypted source through a compatible V4L2 capture device, with paired USB capture audio where available ([0021](docs/decisions/0021-hdmi-input.md)) |
 | **Files** | FAT32, exFAT, NTFS and ext4, on USB and internal drives, mounted read-only ([0008](docs/decisions/0008-user-drives.md)) |
 | **Input** | Remotes, keyboards and game controllers over USB ([0005](docs/decisions/0005-usb-devices.md), [0018](docs/decisions/0018-input-devices.md)) or Bluetooth ([0011](docs/decisions/0011-bluetooth.md)); the TV's own remote through HDMI-CEC |
 | **Network** | Ethernet, and, on the `intel` board, Wi-Fi with WPA2/WPA3 Personal ([0009](docs/decisions/0009-wifi.md)) |
@@ -203,7 +204,7 @@ buildroot/   Buildroot, pinned, never edited
 external/    BR2_EXTERNAL: defconfigs, boards (kernel configs, images), packages
 src/         Rust workspace
   bin/       init, shell, player, netd, btd, devd, audiod, cecd
-  lib/       display, media, av, alsa, dbus, input, ipc, policy, settings
+  lib/       display, media, av, v4l2, alsa, dbus, input, ipc, policy, settings
   ui/        .slint files: theme tokens, components, screens
 policy/      what the box supports, as data
 assets/      fonts, featured titles

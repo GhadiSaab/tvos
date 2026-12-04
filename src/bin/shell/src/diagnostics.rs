@@ -409,6 +409,106 @@ pub fn bt_lines(status: Option<&tvos_ipc::BtStatus>) -> Vec<Line> {
     out
 }
 
+pub fn hdmi_device_lines(input: &tvos_ipc::HdmiInput) -> Vec<Line> {
+    let bus = if input.bus.is_empty() {
+        input.node.clone()
+    } else {
+        format!("{} · {}", input.node, input.bus)
+    };
+    let mut device = line("Capture device", &input.name);
+    device.header = "HDMI INPUT".into();
+    vec![
+        device,
+        line("Driver", &input.driver),
+        line("Connection", bus),
+        line(
+            "Video capture",
+            if input.multiplanar {
+                "V4L2 · multi-planar"
+            } else {
+                "V4L2 · single-planar"
+            },
+        ),
+        line(
+            "Capture formats",
+            input
+                .formats
+                .iter()
+                .map(|f| f.label())
+                .collect::<Vec<_>>()
+                .join(", "),
+        ),
+        line("Audio input", input.audio_pcm.as_deref().unwrap_or("None")),
+    ]
+}
+
+pub fn hdmi_signal_lines(signal: &tvos_ipc::HdmiSignal, audio: tvos_ipc::HdmiAudio) -> Vec<Line> {
+    use tvos_ipc::HdmiAudio;
+    let rate = if signal.fps_den == 0 {
+        String::new()
+    } else {
+        format!(
+            " · {:.2} fps",
+            signal.fps_num as f64 / signal.fps_den as f64
+        )
+        .replace(".00 fps", " fps")
+    };
+    vec![
+        line(
+            "Signal",
+            format!(
+                "{} × {}{rate} · {}",
+                signal.width,
+                signal.height,
+                signal.format.label()
+            ),
+        ),
+        line(
+            "Audio capture",
+            match audio {
+                HdmiAudio::Playing => "Playing PCM",
+                HdmiAudio::WaitingForOutput => "Waiting for audio",
+                HdmiAudio::Unavailable => "Unavailable",
+                HdmiAudio::Error => "Could not capture or play audio",
+            },
+        ),
+        line(
+            "Frame age",
+            signal.frame_age_ms.map_or_else(
+                || "Unavailable".into(),
+                |ms| format!("{ms} ms to the video ring"),
+            ),
+        ),
+        line("Capture buffers", signal.capture_buffers.to_string()),
+        line(
+            "Frames",
+            format!("{} received · {} dropped", signal.frames, signal.dropped),
+        ),
+    ]
+}
+
+pub fn hdmi_lines(
+    inputs: &[tvos_ipc::HdmiInput],
+    last: Option<&(String, tvos_ipc::HdmiSignal, tvos_ipc::HdmiAudio)>,
+) -> Vec<Line> {
+    let mut lines = inputs
+        .iter()
+        .flat_map(hdmi_device_lines)
+        .collect::<Vec<_>>();
+    if inputs.is_empty() {
+        let mut l = line("Capture device", "None connected");
+        l.header = "HDMI INPUT".into();
+        lines.push(l);
+    }
+    if let Some((name, signal, audio)) = last {
+        let mut l = line("Capture device", name);
+        l.header = "LAST HDMI SIGNAL".into();
+        lines.push(l);
+        lines.extend(hdmi_signal_lines(signal, *audio));
+    }
+    lines
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -459,5 +559,34 @@ mod tests {
         assert_eq!(get("E-AC-3"), "8 ch · Atmos");
         assert_eq!(get("1920 × 1080 (native)"), "2 rates");
         assert_eq!(lines[0].header, "DISPLAY · TVOS Test TV");
+    }
+}
+
+#[cfg(test)]
+mod hdmi_tests {
+    use super::*;
+    use tvos_ipc::{CaptureFormat, HdmiAudio, HdmiSignal};
+
+    #[test]
+    fn keeps_last_signal_when_the_device_is_unplugged() {
+        let signal = HdmiSignal {
+            width: 1920,
+            height: 1080,
+            fps_num: 60000,
+            fps_den: 1001,
+            format: CaptureFormat::Mjpg,
+            capture_buffers: 4,
+            frames: 180,
+            dropped: 3,
+            frame_age_ms: Some(12),
+        };
+        let lines = hdmi_lines(
+            &[],
+            Some(&("Capture card".into(), signal, HdmiAudio::Playing)),
+        );
+        assert_eq!(lines[0].value, "None connected");
+        assert_eq!(lines[1].header, "LAST HDMI SIGNAL");
+        assert_eq!(lines[2].value, "1920 × 1080 · 59.94 fps · MJPG");
+        assert_eq!(lines[4].value, "12 ms to the video ring");
     }
 }

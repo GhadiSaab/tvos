@@ -43,7 +43,6 @@ impl Services {
             BtResponse::Status(s) => Some(Update::Bt(Some(s))),
             _ => None,
         }, || Some(Update::Bt(None)));
-        spawn_subscription("devd", DevRequest::Subscribe, sink.clone(), |ev: DevEvent| Some(Update::Dev(ev)), || None);
         spawn_subscription("audiod", AudioRequest::Subscribe, sink.clone(), |r: AudioResponse| match r {
             AudioResponse::Status(s) => Some(Update::Audio(Some(s))),
             _ => None,
@@ -56,6 +55,13 @@ impl Services {
             CecResponse::Status(s) => Some(Update::Cec(Some(s))),
             _ => None,
         }, || Some(Update::Cec(None)));
+        spawn_subscription(
+            "devd",
+            DevRequest::Subscribe,
+            sink.clone(),
+            |ev: DevEvent| Some(Update::Dev(ev)),
+            || Some(Update::Dev(DevEvent::HdmiInputs { inputs: Vec::new() })),
+        );
         spawn_shell_server(sink.clone());
         let (player_tx, player_rx) = mpsc::channel();
         spawn_player(sink, player_rx);

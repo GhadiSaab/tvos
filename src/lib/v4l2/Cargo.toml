@@ -1,0 +1,13 @@
+[package]
+name = "tvos-v4l2"
+description = "V4L2 capture device probing and streaming"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+libc.workspace = true
+tvos-ipc.workspace = true
+
+[build-dependencies]
+cc = "1"

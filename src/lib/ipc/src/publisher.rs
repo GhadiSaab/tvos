@@ -94,11 +94,21 @@ impl Publisher {
     /// Add a subscriber (a clone of `conn` is kept): it gets `first` (the
     /// current state), then everything published from now on.
     pub fn subscribe<T: Serialize>(&self, conn: &Connection, first: &T) {
-        let Some(bytes) = encode(first) else { return };
+        self.subscribe_with(conn, std::slice::from_ref(first));
+    }
+
+    /// Start with several snapshots under the caller's state lock.
+    pub fn subscribe_with<T: Serialize>(&self, conn: &Connection, first: &[T]) {
+        let Some(msgs) = first.iter().map(encode).collect::<Option<VecDeque<_>>>() else {
+            return;
+        };
         let Ok(c) = conn.try_clone() else { return };
         let _ = c.set_write_timeout(Some(WRITE_TIMEOUT));
         let sub = Arc::new(Subscriber {
-            queue: Mutex::new(Queue { msgs: VecDeque::from([bytes]), closed: false }),
+            queue: Mutex::new(Queue {
+                msgs,
+                closed: false,
+            }),
             ready: Condvar::new(),
             conn: c,
         });
@@ -163,6 +173,28 @@ mod tests {
         p.publish(&3u32);
         for want in 1..=3u32 {
             assert_eq!(client.recv::<u32>().unwrap(), Some(want));
+        }
+    }
+
+    #[test]
+    fn subscribers_get_both_inventory_snapshots_before_changes() {
+        use crate::DevEvent;
+        let p = Publisher::new();
+        let (a, b) = UnixStream::pair().unwrap();
+        let server = Connection::new(a).unwrap();
+        let mut client = Connection::new(b).unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(1)))
+            .unwrap();
+        let volumes = DevEvent::Volumes { volumes: vec![] };
+        let inputs = DevEvent::HdmiInputs { inputs: vec![] };
+        let removed = DevEvent::Removed {
+            id: "capture".into(),
+        };
+        p.subscribe_with(&server, &[volumes.clone(), inputs.clone()]);
+        p.publish(&removed);
+        for expected in [volumes, inputs, removed] {
+            assert_eq!(client.recv::<DevEvent>().unwrap(), Some(expected));
         }
     }
 

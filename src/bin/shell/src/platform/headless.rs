@@ -459,6 +459,44 @@ pub fn run(script: &str, connect: bool) {
                 s.sync();
             });
             advance(400);
+        } else if let Some(count) = step.strip_prefix("hdmi-inputs:") {
+            use tvos_ipc::{CaptureFormat, DevEvent, HdmiInput};
+            let count = count.parse::<usize>().unwrap_or(1).min(2);
+            let inputs = (0..count)
+                .map(|i| HdmiInput {
+                    id: format!("headless-{i}"),
+                    node: format!("/dev/video{i}"),
+                    name: if i == 0 {
+                        "Console capture".into()
+                    } else {
+                        "USB Capture".into()
+                    },
+                    driver: "uvcvideo".into(),
+                    bus: format!("usb-port-{}", i + 1),
+                    connector: 0,
+                    formats: vec![CaptureFormat::Mjpg, CaptureFormat::Yuyv],
+                    multiplanar: false,
+                    audio_pcm: (i == 0).then(|| "hw:2,0".into()),
+                })
+                .collect();
+            with_shell(|s| s.update(services::Update::Dev(DevEvent::HdmiInputs { inputs })));
+            advance(400);
+        } else if step == "hdmi-signal" {
+            use tvos_ipc::{CaptureFormat, HdmiSignal};
+            with_shell(|s| {
+                s.render_hdmi_signal(HdmiSignal {
+                    width: 1920,
+                    height: 1080,
+                    fps_num: 60000,
+                    fps_den: 1001,
+                    format: CaptureFormat::Mjpg,
+                    capture_buffers: 4,
+                    frames: 180,
+                    dropped: 2,
+                    frame_age_ms: Some(12),
+                })
+            });
+            advance(400);
         } else if let Some(spec) = step.strip_prefix("volume:") {
             // volume:LABEL=/dir (a mounted FAT32 drive) or volume:LABEL=!fstype
             // (an unsupported format). Underscores in LABEL become spaces.

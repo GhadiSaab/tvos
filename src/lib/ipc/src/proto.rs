@@ -121,6 +121,10 @@ pub enum PlayerCommand {
     /// Open media and stay paused on the first frame. Playback starts on
     /// `Play`, so the shell can switch display modes in between.
     Open { uri: String },
+    OpenHdmi {
+        input: HdmiInput,
+        request_id: u64,
+    },
     /// The screen's size: video frames are scaled to it (letterboxed). Sent
     /// by the shell before `Play` and whenever the output mode changes.
     /// `signal`: what the TV gets. SDR: HDR video is tone-mapped into 8-bit
@@ -337,6 +341,16 @@ pub struct AudioStats {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum PlayerEvent {
+    /// Each attempt is identified by the shell so updates from a previous
+    /// device or visit to the app can be discarded.
+    HdmiStatus {
+        request_id: u64,
+        status: HdmiStatus,
+    },
+    HdmiVideo {
+        request_id: u64,
+        path: String,
+    },
     Opened { info: MediaInfo },
     /// Video frames are in the ring at `path` (tvos_media::video), at the
     /// size given by `Output`.
@@ -762,6 +776,84 @@ pub enum DevEvent {
     /// Every storage volume devd knows about. Sent on subscribe and after
     /// any change.
     Volumes { volumes: Vec<Volume> },
+    HdmiInputs {
+        inputs: Vec<HdmiInput>,
+    },
+}
+
+/// Capture formats that the live player can turn into SDR BGRX.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum CaptureFormat {
+    Nv12,
+    Mjpg,
+    Yuyv,
+    Rgb24,
+    Bgrx,
+}
+
+impl CaptureFormat {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Nv12 => "NV12",
+            Self::Mjpg => "MJPG",
+            Self::Yuyv => "YUYV",
+            Self::Rgb24 => "RGB24",
+            Self::Bgrx => "BGRX",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HdmiInput {
+    /// Sysfs topology and video interface index, stable while connected.
+    pub id: String,
+    pub node: String,
+    pub name: String,
+    pub driver: String,
+    pub bus: String,
+    pub connector: u32,
+    pub formats: Vec<CaptureFormat>,
+    pub multiplanar: bool,
+    pub audio_pcm: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum HdmiAudio {
+    Unavailable,
+    WaitingForOutput,
+    Playing,
+    Error,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HdmiSignal {
+    pub width: u32,
+    pub height: u32,
+    pub fps_num: u32,
+    pub fps_den: u32,
+    pub format: CaptureFormat,
+    pub capture_buffers: u32,
+    pub frames: u64,
+    pub dropped: u64,
+    /// Capture timestamp to ring publication, if the driver supplies a
+    /// monotonic timestamp. Display refresh and source delay are extra.
+    pub frame_age_ms: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "kebab-case")]
+pub enum HdmiStatus {
+    Connecting,
+    Waiting {
+        message: String,
+    },
+    Live {
+        signal: HdmiSignal,
+        audio: HdmiAudio,
+    },
+    Disconnected,
 }
 
 /// A filesystem on a drive that is not part of the system.
@@ -841,5 +933,43 @@ mod tests {
     fn wire_format_is_tagged() {
         let json = serde_json::to_string(&PlayerCommand::Seek { position_ms: 5 }).unwrap();
         assert_eq!(json, r#"{"type":"seek","position_ms":5}"#);
+    }
+}
+
+#[cfg(test)]
+mod hdmi_tests {
+    use super::*;
+
+    #[test]
+    fn live_input_inventory_round_trips() {
+        let input = HdmiInput {
+            id: "usb-port".into(),
+            node: "/dev/video2".into(),
+            name: "USB Capture".into(),
+            driver: "uvcvideo".into(),
+            bus: "usb-0000:00:14.0-2".into(),
+            connector: 0,
+            formats: vec![CaptureFormat::Mjpg, CaptureFormat::Yuyv],
+            multiplanar: false,
+            audio_pcm: Some("hw:2,0".into()),
+        };
+        let ev = DevEvent::HdmiInputs {
+            inputs: vec![input.clone()],
+        };
+        let json = serde_json::to_string(&ev).unwrap();
+        assert!(json.contains("\"type\":\"hdmi-inputs\""));
+        assert_eq!(serde_json::from_str::<DevEvent>(&json).unwrap(), ev);
+        let cmd = PlayerCommand::OpenHdmi {
+            input: input.clone(),
+            request_id: 17,
+        };
+        let json = serde_json::to_string(&cmd).unwrap();
+        match serde_json::from_str::<PlayerCommand>(&json).unwrap() {
+            PlayerCommand::OpenHdmi {
+                input: found,
+                request_id: 17,
+            } => assert_eq!(found, input),
+            other => panic!("unexpected command: {other:?}"),
+        }
     }
 }

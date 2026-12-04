@@ -2,6 +2,9 @@
 //! VA-API) and alsa-lib, behind the small C layer in `csrc/tav.c`. Only
 //! mechanics live there; every decision is the player's.
 
+mod live;
+pub use live::{CapturePcm, LiveVideo};
+
 use std::ffi::{c_char, c_int, CStr, CString};
 
 #[repr(C)]

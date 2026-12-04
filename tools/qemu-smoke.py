@@ -4,31 +4,33 @@
 Checks, in order:
   1. tvos-init starts and the shell puts its first frame on screen; netd
      gets an address over DHCP (QEMU user networking: 10.0.2.15),
-  2. Settings > Display: Resolution and Refresh rate switch the output
+  2. HDMI: discover vivid, open it from Home, show live frames and the
+     Info panel, then return to Home and reopen it,
+  3. Settings > Display: Resolution and Refresh rate switch the output
      (720p and 640x480 tried and not kept, 50 Hz kept, a change left
      unanswered goes back by itself), Match content frame rate set to Off,
-  3. Wi-Fi: the test access point (services.d/wifi-testbed.toml) is joined
+  4. Wi-Fi: the test access point (services.d/wifi-testbed.toml) is joined
      through the UI, the password typed on the keyboard and never logged,
-  4. Settings > System and Diagnostics, Quick settings,
-  5. any USB keyboard and mouse hot-plugged over QMP is accepted (no
+  5. Settings > System and Diagnostics, Quick settings,
+  6. any USB keyboard and mouse hot-plugged over QMP is accepted (no
      allowlist): the keyboard drives the shell, the mouse is ignored,
-  6. audio: the analog output, a USB audio device with its own setting
+  7. audio: the analog output, a USB audio device with its own setting
      (Stereo) and a name typed for it, Quick settings' audio output list,
      back to analog when
      unplugged,
-  7. Bluetooth: the virtual speaker (services.d/bt-testbed.toml) found,
+  8. Bluetooth: the virtual speaker (services.d/bt-testbed.toml) found,
      paired and connected through the UI, and used as the audio output;
      the Bluetooth switch turns the adapter off and on, and the speaker
      comes back; with its Auto connect off it doesn't, until Connect;
      disconnected, choosing it in Quick settings connects it. A Bluetooth-style
      evdev remote opens Keyboard layout with KEY_OK, a gamepad picks French
      AZERTY with its hat and face button, and a keyboard types the speaker's name,
-  8. a USB stick hot-plugged over QMP has its partitions mounted read-only
+  9. a USB stick hot-plugged over QMP has its partitions mounted read-only
      and Files lists them, while the system disks (root, data) are never
      offered; a video on it plays to the end (frames on screen, sound on
      the Bluetooth speaker, the information panel), a broken file is
      refused; unplugging unmounts it,
-  9. the notification history is cleared and the power-off button shuts
+  10. the notification history is cleared and the power-off button shuts
      the box down cleanly; settings, the audio device's setting and the
      Wi-Fi network are on the data partition, and the next boot starts at
      50 Hz and rejoins the network by itself.
@@ -36,7 +38,7 @@ The box boots on a fresh data disk in the output directory (the image's
 own data.ext4, which `just run-qemu` uses, is left alone). Screenshots of
 each step go to the output directory.
 
-usage: tools/qemu-smoke.py <images-dir> <out-dir>
+usage: tools/qemu-smoke.py <images-dir> <out-dir> [--hdmi-only]
 """
 
 import json
@@ -45,11 +47,14 @@ import os
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 
 IMAGES, OUT = sys.argv[1], sys.argv[2]
+HDMI_ONLY = sys.argv[3:] == ["--hdmi-only"]
 os.makedirs(OUT, exist_ok=True)
-QMP = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "tvos-qmp.sock")
+QMP_DIR = tempfile.TemporaryDirectory(prefix="tvos-qmp-")
+QMP = os.path.join(QMP_DIR.name, "qmp.sock")
 SERIAL = os.path.join(OUT, "serial.log")
 failures = []
 
@@ -130,8 +135,6 @@ with open(DATA, "wb") as f:
     f.truncate(64 * 1024 * 1024)
 subprocess.run([os.path.join(HOST, "mkfs.ext4"), "-F", "-q", "-L", "data", DATA], check=True)
 
-if os.path.exists(QMP):
-    os.remove(QMP)
 env = dict(os.environ, QMP_SOCKET=QMP, DATA_DISK=DATA)
 start = time.time()
 qemu = subprocess.Popen(
@@ -154,6 +157,32 @@ try:
 
     q.key("right", "right")
     q.shot("03-home-apps-focus")
+    check(wait_for("HDMI inputs: vivid", 10), "devd discovered the vivid HDMI capture device")
+    hdmi_at = mark()
+    q.key("ret")
+    check(wait_for("HDMI live:", 10, hdmi_at), "HDMI app started the V4L2 capture stream")
+    q.shot("04-hdmi-live")
+    q.key("i")
+    q.shot("04a-hdmi-info")
+    q.key("esc")  # closes Info
+    check("since the last report; stopped" not in serial_text()[hdmi_at:], "closing HDMI Info leaves capture running")
+    q.key("esc")  # closes HDMI
+    check(wait_for("since the last report; stopped", 5, hdmi_at), "Back closed the live video layer")
+    live_frames = sum(int(n) for n in re.findall(r"video: (\d+) frames shown", serial_text()[hdmi_at:]))
+    check(live_frames >= 10, f"vivid frames reached the display ({live_frames} shown)")
+    hdmi_at = mark()
+    q.key("ret")
+    check(wait_for("HDMI live:", 10, hdmi_at), "HDMI capture reopens after Back")
+    q.key("home")
+    check(wait_for("since the last report; stopped", 5, hdmi_at), "Home closed the live video layer")
+    q.shot("04b-hdmi-home")
+    video_checks_since = mark()
+
+    if HDMI_ONLY:
+        q.cmd("quit")
+        qemu.wait(timeout=10)
+        print(f"\n{len(failures)} failure(s); screenshots and serial log in {OUT}")
+        sys.exit(1 if failures else 0)
     q.key("up", "right", "ret")  # the top bar's Settings button
     time.sleep(0.6)
     q.shot("05-settings-display")
@@ -517,8 +546,8 @@ try:
     # "Seamless only" was unavailable and Off keeps video at the user's 50 Hz.
     check("staying at 1080p 50 Hz for 23.976 fps content (setting: Off)" in log,
           "Seamless only unavailable without GPU VRR; Off keeps the chosen refresh rate")
-    shown = sum(int(m.group(1)) for m in re.finditer(r"video: (\d+) frames shown", log))
-    late = sum(int(m.group(1)) for m in re.finditer(r"frames shown, (\d+) dropped", log))
+    shown = sum(int(m.group(1)) for m in re.finditer(r"video: (\d+) frames shown", log[video_checks_since:]))
+    late = sum(int(m.group(1)) for m in re.finditer(r"frames shown, (\d+) dropped", log[video_checks_since:]))
     check(shown >= 100, f"video frames reached the screen ({shown} shown, {late} dropped late)")
     m = re.search(r"Arrival at Dawn.*?decoded to the end: (\d+) video frames", log, re.S)
     # At least every frame once (switching subtitles decodes a few again).

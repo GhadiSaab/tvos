@@ -10,6 +10,8 @@ use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use tvos_ipc::Action;
+mod hdmi;
+pub use hdmi::{valid_capture_pcm, HdmiPolicy};
 
 #[derive(Debug)]
 pub struct PolicyError {

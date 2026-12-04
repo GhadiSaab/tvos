@@ -10,3 +10,4 @@ libc.workspace = true
 log.workspace = true
 tvos-ipc.workspace = true
 tvos-policy.workspace = true
+tvos-v4l2.workspace = true

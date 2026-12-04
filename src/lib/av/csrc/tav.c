@@ -2254,17 +2254,15 @@ tav_pcm *tav_pcm_open_iec(int card, int device, int ctl_index, int rate, int cha
     return p;
 }
 
-tav_pcm *tav_pcm_open(const char *dev, int rate, int channels, int bits, char *err, int errlen) {
+static tav_pcm *pcm_open(const char *dev, int rate, int channels, int bits, int flags, unsigned latency_us, char *err, int errlen) {
     snd_pcm_t *pcm;
-    int r = snd_pcm_open(&pcm, dev, SND_PCM_STREAM_PLAYBACK, 0);
+    int r = snd_pcm_open(&pcm, dev, SND_PCM_STREAM_PLAYBACK, flags);
     if (r < 0) {
         snprintf(err, errlen, "%s", snd_strerror(r));
         return NULL;
     }
-    /* 200 ms of buffer: enough to ride over a slow decode, short enough
-     * that pause and seek answer at once. */
     r = snd_pcm_set_params(pcm, bits > 16 ? SND_PCM_FORMAT_S32_LE : SND_PCM_FORMAT_S16_LE, SND_PCM_ACCESS_RW_INTERLEAVED,
-                           channels, rate, 1, 200000);
+                           channels, rate, 1, latency_us);
     if (r < 0) {
         snprintf(err, errlen, "%s", snd_strerror(r));
         snd_pcm_close(pcm);
@@ -2282,6 +2280,27 @@ tav_pcm *tav_pcm_open(const char *dev, int rate, int channels, int bits, char *e
     p->bytes = bits > 16 ? 4 : 2;
     p->iec_card = -1;
     return p;
+}
+
+tav_pcm *tav_pcm_open(const char *dev, int rate, int channels, int bits, char *err, int errlen) {
+    /* 200 ms for file playback to ride over a slow decode. */
+    return pcm_open(dev, rate, channels, bits, 0, 200000, err, errlen);
+}
+
+tav_pcm *tav_pcm_open_live(const char *dev, int rate, int channels, int bits,
+                           unsigned latency_us, char *err, int errlen) {
+    return pcm_open(dev, rate, channels, bits, SND_PCM_NONBLOCK, latency_us, err, errlen);
+}
+
+int tav_pcm_write_live(tav_pcm *p, const void *samples, int frames) {
+    snd_pcm_sframes_t n = snd_pcm_writei(p->pcm, samples, frames);
+    if (n == -EAGAIN)
+        return 0;
+    if (n == -EPIPE) {
+        int r = snd_pcm_prepare(p->pcm);
+        return r < 0 ? r : 0;
+    }
+    return (int)n;
 }
 
 int tav_pcm_write(tav_pcm *p, const void *samples, int frames) {

@@ -26,12 +26,13 @@
 //! device what it hadn't played yet, and plays it first on resume, so sound
 //! and picture carry on together.
 
+mod live;
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tvos_av::{Frame, Media, Pcm, Transfer};
 use tvos_ipc::*;
 use tvos_media::video::{mono_ns, ClockPoint, Encoding, Kind, PlaneFrame as RingPlaneFrame, Ring, SubtitleLayer, Surface as RingSurface};
@@ -1259,13 +1260,15 @@ static AUDIOD_NEW: AtomicBool = AtomicBool::new(false);
 
 /// Follow audiod's status (subscribed: it says when outputs or their
 /// settings change), forever, in its own thread.
-fn follow_audiod() {
-    let spawned = std::thread::Builder::new().name("audiod".into()).spawn(|| loop {
+fn follow_audiod(wake: Wake, live_wake: Wake) {
+    let spawned = std::thread::Builder::new().name("audiod".into()).spawn(move || loop {
         let Ok(mut c) = Connection::connect_wait("audiod", None) else { continue };
         if c.send(&AudioRequest::Subscribe).is_ok() {
             while let Ok(Some(AudioResponse::Status(s))) = c.recv::<AudioResponse>() {
                 *AUDIOD.lock().unwrap() = Some(active_of(s));
                 AUDIOD_NEW.store(true, Ordering::Release);
+                wake.wake();
+                live_wake.wake();
             }
         }
         // Gone: what it said is kept (as when it was asked and didn't
@@ -1643,25 +1646,46 @@ fn handle(conn: Connection) {
         })
     };
     let session: Arc<Mutex<Option<Session>>> = Arc::new(Mutex::new(None));
+    let mut live = None;
     let out_size: Arc<Mutex<Option<OutSize>>> = Arc::new(Mutex::new(None));
+    let wake = Wake::new();
+    let live_wake = Wake::new();
+    let shared_settings = Arc::new(Mutex::new(tvos_settings::Settings::default()));
 
     // Position reports (4 Hz while playing), end detection, and following
     // the active audio output (as audiod says it changed).
-    follow_audiod();
+    follow_audiod(wake.clone(), live_wake.clone());
     let alive = Arc::new(AtomicBool::new(true));
     {
-        let (session, send, alive) = (session.clone(), send.clone(), alive.clone());
+        let (session, send, alive, monitor_wake, live_wake, shared_settings) = (
+            session.clone(),
+            send.clone(),
+            alive.clone(),
+            wake.clone(),
+            live_wake.clone(),
+            shared_settings.clone(),
+        );
         std::thread::spawn(move || {
             let mut tick = 0u32;
-            // Settings > Display > Tone mapping, re-read when the file
-            // changes (the tick looks anyway: nothing to wake).
-            let mut settings = tvos_settings::Reader::watched(|| {});
+            let file_wake = monitor_wake.clone();
+            let mut settings = tvos_settings::Reader::watched(move || file_wake.wake());
+            let mut next_tick = None;
             while alive.load(Ordering::Relaxed) {
-                std::thread::sleep(Duration::from_millis(250));
-                tick += 1;
+                monitor_wake.wait(next_tick);
+                if !alive.load(Ordering::Relaxed) {
+                    break;
+                }
+                let now = Instant::now();
+                let report_due = next_tick.is_none_or(|deadline| now >= deadline);
+                let latest = settings.get().clone();
+                *shared_settings.lock().unwrap() = latest;
+                live_wake.wake();
                 let out = AUDIOD_NEW.swap(false, Ordering::AcqRel).then(|| AUDIOD.lock().unwrap().clone().flatten());
                 let mut g = session.lock().unwrap();
-                let Some(s) = g.as_mut() else { continue };
+                let Some(s) = g.as_mut() else {
+                    next_tick = None;
+                    continue;
+                };
                 if let Some(out) = out {
                     let sink = out.as_ref().map(|o| o.sink.clone());
                     let mut cur = s.sh.sink.lock().unwrap();
@@ -1686,13 +1710,16 @@ fn handle(conn: Connection) {
                 // The volume, as the shell saved it; one it sent
                 // (`PlayerCommand::Volume`) and hasn't saved yet wins.
                 let (saved, id) = match s.sh.output.lock().unwrap().as_ref() {
-                    Some(o) => (o.volume(settings.get(), s.sh.volume_policy.as_ref()), Some(o.id.clone())),
+                    Some(o) => (o.volume(&shared_settings.lock().unwrap(), s.sh.volume_policy.as_ref()), Some(o.id.clone())),
                     None => (None, None),
                 };
                 let volume = volume_now(saved, id.as_deref(), &mut s.sh.sent_volume.lock().unwrap(), std::time::Instant::now());
                 s.sh.set_volume(volume);
-                if tick.is_multiple_of(4) {
-                    let t = tone_mapping(settings.get().tone_mapping) as u8;
+                if report_due {
+                    tick += 1;
+                }
+                if report_due && tick.is_multiple_of(4) {
+                    let t = tone_mapping(shared_settings.lock().unwrap().tone_mapping) as u8;
                     if s.sh.tone_mapping.swap(t, Ordering::Relaxed) != t {
                         log::info!("video: tone mapping now {:?}", tone_mapping_from(t));
                     }
@@ -1704,16 +1731,23 @@ fn handle(conn: Connection) {
                     }
                     send(PlayerEvent::Stats { stats });
                 }
-                if s.check_ended() {
-                    let p = s.position_ms();
-                    drop(g);
-                    send(PlayerEvent::Position { position_ms: p });
-                    send(PlayerEvent::State { state: PlaybackState::Ended });
-                } else if s.sh.playing.load(Ordering::Relaxed) {
-                    let p = s.position_ms();
-                    drop(g);
-                    send(PlayerEvent::Position { position_ms: p });
+                if report_due {
+                    if s.check_ended() {
+                        let p = s.position_ms();
+                        drop(g);
+                        send(PlayerEvent::Position { position_ms: p });
+                        send(PlayerEvent::State { state: PlaybackState::Ended });
+                    } else if s.sh.playing.load(Ordering::Relaxed) {
+                        let p = s.position_ms();
+                        drop(g);
+                        send(PlayerEvent::Position { position_ms: p });
+                    }
                 }
+                next_tick = if report_due {
+                    Some(Instant::now() + Duration::from_millis(250))
+                } else {
+                    next_tick
+                };
             }
         });
     }
@@ -1723,6 +1757,7 @@ fn handle(conn: Connection) {
         log::debug!("{cmd:?}");
         match cmd {
             PlayerCommand::Open { uri } => {
+                drop(live.take());
                 *session.lock().unwrap() = None; // stops the previous title
                 send(PlayerEvent::State { state: PlaybackState::Opening });
                 match Session::open(&uri, send.clone()) {
@@ -1743,6 +1778,7 @@ fn handle(conn: Connection) {
                         let info = s.info.clone();
                         let (audio, subtitle) = s.selected;
                         *session.lock().unwrap() = Some(s);
+                        wake.wake();
                         send(PlayerEvent::Opened { info });
                         send(PlayerEvent::Tracks { audio, subtitle });
                         send(PlayerEvent::State { state: PlaybackState::Paused });
@@ -1752,6 +1788,27 @@ fn handle(conn: Connection) {
                         send(PlayerEvent::State { state: PlaybackState::Idle });
                         send(PlayerEvent::Error { message: format!("Can't play this: {message}") });
                     }
+                }
+            }
+            PlayerCommand::OpenHdmi { input, request_id } => {
+                *session.lock().unwrap() = None;
+                drop(live.take());
+                match live::Session::start(
+                    input,
+                    request_id,
+                    out_size.clone(),
+                    send.clone(),
+                    live_wake.clone(),
+                    shared_settings.clone(),
+                ) {
+                    Ok(s) => {
+                        live = Some(s);
+                        wake.wake();
+                    }
+                    Err(message) => send(PlayerEvent::HdmiStatus {
+                        request_id,
+                        status: HdmiStatus::Waiting { message },
+                    }),
                 }
             }
             PlayerCommand::Output { width, height, signal, planes } => {
@@ -1788,7 +1845,9 @@ fn handle(conn: Connection) {
                 }
             }
             PlayerCommand::Stop => {
+                drop(live.take());
                 *session.lock().unwrap() = None;
+                wake.wake();
                 send(PlayerEvent::State { state: PlaybackState::Idle });
             }
             PlayerCommand::SelectAudio { index } => {
@@ -1802,6 +1861,10 @@ fn handle(conn: Connection) {
                 }
             }
             PlayerCommand::Volume { output, percent } => {
+                if let Some(s) = &live {
+                    s.volume(output, percent);
+                    continue;
+                }
                 if let Some(s) = session.lock().unwrap().as_ref() {
                     let ours = s.sh.output.lock().unwrap().as_ref().is_some_and(|o| o.id == output && o.software_volume);
                     if ours {
@@ -1812,7 +1875,9 @@ fn handle(conn: Connection) {
             }
         }
     }
+    drop(live);
     alive.store(false, Ordering::Relaxed);
+    wake.wake();
     *session.lock().unwrap() = None;
     log::info!("client disconnected");
 }

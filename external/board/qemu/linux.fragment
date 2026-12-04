@@ -43,3 +43,8 @@ CONFIG_MAC80211_HWSIM=y
 
 # --- Bluetooth testbed: virtual controllers (hci_vhci) ---
 CONFIG_BT_HCIVHCI=y
+
+# --- HDMI testbed: vivid's HDMI capture node (run-qemu.sh) ---
+CONFIG_MEDIA_TEST_SUPPORT=y
+CONFIG_V4L_TEST_DRIVERS=y
+CONFIG_VIDEO_VIVID=y

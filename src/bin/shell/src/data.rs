@@ -6,6 +6,7 @@ use slint::Color;
 pub enum Builtin {
     Files,
     Settings,
+    Hdmi,
 }
 
 pub struct App {
@@ -20,11 +21,13 @@ pub struct App {
 pub enum Icon {
     Folder,
     Gear,
+    Monitor,
 }
 
 pub const APPS: &[App] = &[
     App { name: "Files", color: 0x1E7A50, mono: "Fi", icon: Icon::Folder, builtin: Builtin::Files },
     App { name: "Settings", color: 0x3A404A, mono: "Se", icon: Icon::Gear, builtin: Builtin::Settings },
+    App { name: "HDMI", color: 0x31588B, mono: "HD", icon: Icon::Monitor, builtin: Builtin::Hdmi },
 ];
 
 pub fn rgb(c: u32) -> Color {

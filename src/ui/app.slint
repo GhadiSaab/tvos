@@ -12,6 +12,7 @@ import { PlayerScreen } from "player.slint";
 import { FilesScreen } from "files.slint";
 import { ChoiceScreen } from "choice.slint";
 import { KeyboardScreen } from "keyboard.slint";
+import { HdmiScreen } from "hdmi.slint";
 
 export { FeaturedItem, AppEntry, NotificationRow, InfoRow, TrackRow, SettingRow, QuickTileData, NavEntry, DialogOption, ChoiceRow, KeyCap, Icons }
 
@@ -46,7 +47,7 @@ export component AppWindow inherits Window {
     // backends feed actions directly from evdev and never go through here.
     callback key(string, bool) -> bool;
 
-    in property <int> screen; // 0 splash, 1 home, 2 all apps, 3 settings, 4 player, 5 files, 6 choice, 7 keyboard
+    in property <int> screen; // 0 splash, 1 home, 2 all apps, 3 settings, 4 player, 5 files, 6 choice, 7 keyboard, 8 HDMI
     in property <bool> quick-open;
     in property <bool> dialog-open;
     in property <int> dialog-focus;
@@ -119,6 +120,15 @@ export component AppWindow inherits Window {
     in property <[ChoiceRow]> choice-options;
     in property <int> choice-focus;
     in property <length> choice-scroll;
+
+    in property <bool> hdmi-selected;
+    in property <bool> hdmi-live;
+    in property <bool> hdmi-info-open;
+    in property <string> hdmi-name;
+    in property <string> hdmi-status;
+    in property <[ChoiceRow]> hdmi-options;
+    in property <[InfoRow]> hdmi-info-rows;
+    in property <int> hdmi-focus;
 
     in property <string> kb-title;
     in property <string> kb-subtitle;
@@ -258,6 +268,21 @@ export component AppWindow inherits Window {
                 hint-warn: root.kb-hint-warn;
                 keys: root.kb-keys;
                 focus-index: root.kb-focus;
+            }
+        }
+
+        Layer {
+            shown: root.screen == 8;
+            HdmiScreen {
+                active: root.screen == 8 && !root.overlay;
+                selected: root.hdmi-selected;
+                live: root.hdmi-live;
+                info-open: root.hdmi-info-open;
+                device: root.hdmi-name;
+                status: root.hdmi-status;
+                options: root.hdmi-options;
+                info-rows: root.hdmi-info-rows;
+                focus-index: root.hdmi-focus;
             }
         }
 

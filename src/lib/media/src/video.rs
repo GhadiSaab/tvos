@@ -139,7 +139,7 @@ struct Header {
     table: [Surface; MAX_SURFACES],
     /// Plane rings: subtitle buffers (after the header, `frame_size` 0).
     subs: u32,
-    _pad4: u32,
+    live_queue: u32,
     sub_size: u64,
 }
 
@@ -204,16 +204,36 @@ impl Ring {
     /// The player: a new ring of `slots` frames of width x height (BGRX).
     /// Others open it at [`Ring::path`].
     pub fn create(width: u32, height: u32, slots: usize) -> io::Result<Self> {
-        Self::create_kind(Kind::Pixels, width, height, slots)
+        Self::create_kind(Kind::Pixels, width, height, slots, 0)
     }
 
     /// The player: a new ring of `slots` plane frames for a width x height
     /// screen (no pixels in it).
     pub fn create_planes(width: u32, height: u32, slots: usize) -> io::Result<Self> {
-        Self::create_kind(Kind::Planes, width, height, slots)
+        Self::create_kind(Kind::Planes, width, height, slots, 0)
     }
 
-    fn create_kind(kind: Kind, width: u32, height: u32, slots: usize) -> io::Result<Self> {
+    /// A pixel ring for a live input. In addition to the queue, one slot
+    /// stays on screen and another can be written without tearing.
+    pub fn create_live(width: u32, height: u32, queued: usize) -> io::Result<Self> {
+        let queued = queued.clamp(1, MAX_SLOTS - 2);
+        let ring = Self::create_kind(Kind::Pixels, width, height, queued + 2, queued as u32)?;
+        let now = mono_ns();
+        ring.set_clock(ClockPoint {
+            media_ns: now,
+            mono_ns: now,
+            rate: 1,
+        });
+        Ok(ring)
+    }
+
+    fn create_kind(
+        kind: Kind,
+        width: u32,
+        height: u32,
+        slots: usize,
+        live_queue: u32,
+    ) -> io::Result<Self> {
         let slots = slots.clamp(2, MAX_SLOTS);
         let stride = width as usize * 4;
         let frame_size = if kind == Kind::Pixels { stride * height as usize } else { 0 };
@@ -239,6 +259,7 @@ impl Ring {
             h.frame_size = frame_size as u64;
             h.kind = (kind == Kind::Planes) as u32;
             h.subs = subs as u32;
+            h.live_queue = live_queue;
             h.sub_size = sub_size as u64;
             std::sync::atomic::fence(Ordering::Release);
             h.magic = MAGIC;
@@ -434,6 +455,51 @@ impl Ring {
         s.state.store(READY, Ordering::Release);
     }
 
+    /// Publish at the live edge. The producer owns eviction, so an idle
+    /// display can never make capture stall on a full ring.
+    pub fn publish_live(&self, i: usize, pts_ns: i64) -> u32 {
+        self.publish(i, pts_ns, self.generation());
+        let mut dropped = 0;
+        while self.queued() > self.header().live_queue.max(1) as usize {
+            let oldest = self.ready_slots().min_by_key(|&slot| self.pts_ns(slot));
+            let Some(slot) = oldest else { break };
+            if self
+                .slot(slot)
+                .state
+                .compare_exchange(READY, FREE, Ordering::AcqRel, Ordering::Relaxed)
+                .is_ok()
+            {
+                dropped += 1;
+            }
+        }
+        dropped
+    }
+
+    fn ready_slots(&self) -> impl Iterator<Item = usize> + '_ {
+        (0..self.slots()).filter(|&i| self.slot(i).state.load(Ordering::Acquire) == READY)
+    }
+
+    fn pick_live(&self) -> Pick {
+        let Some(slot) = self.ready_slots().max_by_key(|&i| self.pts_ns(i)) else {
+            return Pick::Keep;
+        };
+        let shown =
+            (0..self.slots()).find(|&i| self.slot(i).state.load(Ordering::Acquire) == SHOWN);
+        if shown.is_some_and(|i| self.pts_ns(slot) <= self.pts_ns(i))
+            || self
+                .slot(slot)
+                .state
+                .compare_exchange(READY, SHOWN, Ordering::AcqRel, Ordering::Relaxed)
+                .is_err()
+        {
+            return Pick::Keep;
+        }
+        self.release_shown_except(slot);
+        // Any older ready slots are evicted by the producer. Freeing one
+        // here could race with the producer reusing it for a newer frame.
+        Pick::Show { slot, dropped: 0 }
+    }
+
     /// Give a slot back without showing it.
     pub fn release(&self, i: usize) {
         self.slot(i).state.store(FREE, Ordering::Release);
@@ -451,7 +517,7 @@ impl Ring {
 
     /// How many frames wait to be shown.
     pub fn queued(&self) -> usize {
-        (0..self.slots()).filter(|&i| self.slot(i).state.load(Ordering::Acquire) == READY).count()
+        self.ready_slots().count()
     }
 
     pub fn set_clock(&self, c: ClockPoint) {
@@ -492,6 +558,9 @@ impl Ring {
     /// never shown are dropped. While paused, the first frame after a seek
     /// shows even if it starts a little after the position.
     pub fn pick(&self, now_ns: i64, paused: bool) -> Pick {
+        if self.header().live_queue > 0 {
+            return self.pick_live();
+        }
         let gen = self.generation();
         let mut best: Option<(usize, i64)> = None;
         let mut earliest: Option<(usize, i64)> = None;
@@ -694,5 +763,28 @@ mod tests {
         w.set_clock(c);
         assert_eq!(r.clock(), c);
         assert_eq!(r.clock().at(1_000_100), 5_001_000_000);
+    }
+}
+
+#[cfg(test)]
+mod live_tests {
+    use super::*;
+
+    #[test]
+    fn stalled_reader_resumes_at_the_live_edge_without_going_backwards() {
+        for queue in [1, 2] {
+            let writer = Ring::create_live(4, 2, queue).unwrap();
+            let reader = Ring::open(writer.path()).unwrap();
+            for pts in 1..=10 {
+                let slot = writer.acquire().unwrap();
+                writer.publish_live(slot, pts);
+            }
+            assert_eq!(writer.queued(), queue);
+            let Pick::Show { slot, .. } = reader.pick(0, true) else {
+                panic!("no live frame")
+            };
+            assert_eq!(reader.pts_ns(slot), 10);
+            assert_eq!(reader.pick(0, false), Pick::Keep);
+        }
     }
 }

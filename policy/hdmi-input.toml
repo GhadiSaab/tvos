@@ -1,0 +1,19 @@
+# Decision 0018. Resolution and refresh are preferences for bridges with
+# selectable modes. An HDMI receiver with digital timings uses its signal.
+formats = ["NV12", "MJPG", "YUYV", "RGB24", "BGRX"]
+width = 1920
+height = 1080
+fps = 60
+capture_buffers = 4
+# Number of completed ring frames to keep, excluding the one being shown.
+live_frames = 1
+signal_timeout_ms = 750
+# Many HDMI dongles identify as ordinary UVC cameras.
+allow_generic_uvc = true
+# Add the V4L2 bus_info of a capture driver with no HDMI connector metadata.
+extra_capture_buses = []
+audio = true
+audio_latency_ms = 40
+
+# Optional capture PCM overrides keyed by the V4L2 bus_info value.
+[audio_pcm]

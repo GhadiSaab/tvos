@@ -8,6 +8,7 @@ links = "tav"
 
 [dependencies]
 libc.workspace = true
+tvos-ipc.workspace = true
 
 [build-dependencies]
 cc = "1"

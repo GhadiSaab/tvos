@@ -89,8 +89,13 @@ impl Shell {
             let fresh = s.new_audio_device(&v.name);
             s.audio_devices.entry(v.id.clone()).or_insert(fresh).volume_percent = Some(percent);
         });
-        if self.player.state.is_some_and(|s| s != PlaybackState::Idle) {
-            self.services.player(PlayerCommand::Volume { output: v.id.clone(), percent });
+        if self.player.state.is_some_and(|s| s != PlaybackState::Idle)
+            || self.hdmi.selected.is_some()
+        {
+            self.services.player(PlayerCommand::Volume {
+                output: v.id.clone(),
+                percent,
+            });
         }
     }
 

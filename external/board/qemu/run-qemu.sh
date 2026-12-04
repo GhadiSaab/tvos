@@ -31,7 +31,7 @@ ACCEL="-accel tcg"
 exec qemu-system-x86_64 \
     -machine q35 $ACCEL -smp 2 -m 1024 \
     -kernel "$DIR/bzImage" \
-    -append "root=/dev/vda ro rootfstype=squashfs console=ttyS0 quiet loglevel=3 init=/sbin/init tvos.console=all drm.edid_firmware=Virtual-1:edid/tvos-tv.bin" \
+    -append "root=/dev/vda ro rootfstype=squashfs console=ttyS0 quiet loglevel=3 init=/sbin/init tvos.console=all drm.edid_firmware=Virtual-1:edid/tvos-tv.bin vivid.n_devs=1 vivid.node_types=1 vivid.num_inputs=1 vivid.input_types=3" \
     -drive file="$DIR/rootfs.squashfs",if=virtio,format=raw,readonly=on \
     -drive file="${DATA_DISK:-$DIR/data.ext4}",if=virtio,format=raw \
     -vga none -device virtio-gpu-pci,xres=1920,yres=1080,edid=on \

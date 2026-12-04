@@ -1,0 +1,67 @@
+import { Theme, Icons } from "theme.slint";
+import { Icon } from "components.slint";
+import { ChoiceRow, InfoRow } from "types.slint";
+import { ChoiceScreen } from "choice.slint";
+import { InfoPanel } from "player.slint";
+
+export component HdmiScreen {
+    in property <bool> active;
+    in property <bool> selected;
+    in property <bool> live;
+    in property <bool> info-open;
+    in property <string> device;
+    in property <string> status;
+    in property <[InfoRow]> info-rows;
+    in property <[ChoiceRow]> options;
+    in property <int> focus-index;
+    width: 1920px;
+    height: 1080px;
+
+    if !root.selected && root.options.length > 0: ChoiceScreen {
+        active: root.active;
+        parent-name: "Apps";
+        title: "HDMI";
+        intro: "Choose a capture device.";
+        options: root.options;
+        focus-index: root.focus-index;
+        scroll: max(0, root.focus-index - 5) * 112px;
+    }
+
+    if !root.live && (root.selected || root.options.length == 0): VerticalLayout {
+        width: 680px;
+        height: self.preferred-height;
+        x: Theme.margin-x;
+        y: Theme.margin-y;
+        alignment: start;
+        spacing: 16px;
+        Icon { data: Icons.monitor; size: 44px; color: Theme.accent; }
+        Text {
+            text: "HDMI";
+            font-family: Theme.display-font;
+            font-size: 64px;
+            font-weight: 600;
+            color: Theme.text;
+        }
+        Text {
+            text: root.status;
+            font-family: Theme.ui-font;
+            font-size: 32px;
+            color: Theme.text;
+            wrap: word-wrap;
+        }
+        Text {
+            text: root.selected ? root.device : "Connect your console or other source to a capture device, then plug the capture device into TV OS.";
+            font-family: Theme.ui-font;
+            font-size: 24px;
+            color: Theme.text-2;
+            wrap: word-wrap;
+        }
+    }
+
+    InfoPanel {
+        open: root.info-open;
+        title: "HDMI information";
+        hint: "Back  close";
+        rows: root.info-rows;
+    }
+}

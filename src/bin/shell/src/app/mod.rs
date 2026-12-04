@@ -25,6 +25,7 @@ use tvos_settings::{FrameRateMatching, HdrMode, KeyboardLayout, Store, SurroundM
 mod choice;
 mod featured_view;
 mod files_view;
+mod hdmi;
 mod keyboard_view;
 mod net;
 mod player;
@@ -210,6 +211,7 @@ pub struct Shell {
     input_devices: Option<Vec<tvos_input::InputDevice>>,
 
     player: PlayerView,
+    hdmi: hdmi::HdmiView,
     revert_mode_at: Option<Instant>,
     mode_switched: bool,
     /// VRR is on for the current video (seamless matching).
@@ -353,6 +355,7 @@ fn app_icon(i: data::Icon) -> &'static str {
     match i {
         data::Icon::Folder => "folder",
         data::Icon::Gear => "gear",
+        data::Icon::Monitor => "monitor",
     }
 }
 
@@ -393,6 +396,7 @@ impl Shell {
             cec: None,
             input_devices: None,
             player: PlayerView::default(),
+            hdmi: hdmi::HdmiView::default(),
             revert_mode_at: None,
             mode_switched: false,
             vrr_on: false,
@@ -435,6 +439,8 @@ impl Shell {
         };
         ui.set_kb_keys(ModelRc::from(s.m_keys.clone()));
         ui.set_choice_options(ModelRc::from(s.m_choice.clone()));
+        ui.set_hdmi_options(ModelRc::from(s.hdmi.options.clone()));
+        ui.set_hdmi_info_rows(ModelRc::from(s.hdmi.info.clone()));
         ui.set_dialog_options(ModelRc::from(s.m_dialog.clone()));
         // The apps never change: Home and All apps show the same list.
         let apps: Vec<AppEntry> = data::APPS
@@ -495,6 +501,7 @@ impl Shell {
             files_volumes: self.files.volumes.len(),
             files_rows: self.files.entries.len(),
             files_depth: self.files.path.len(),
+            hdmi_inputs: self.hdmi.inputs.len(),
             choice_enabled: match self.choice.clone() {
                 Some(k) if self.nav.screen == Screen::Choice => match cache.and_then(|c| c.choice.as_ref()).filter(|c| c.0 == k) {
                     Some((_, page)) => enabled(page),
@@ -622,10 +629,16 @@ impl Shell {
             return;
         }
         let quick_was_open = self.nav.quick_open;
+        let was_hdmi = self.nav.screen == Screen::Hdmi;
         let counts = self.counts();
         let effects = self.nav.handle(action, &counts);
         for e in effects {
             self.apply(e);
+        }
+        match (was_hdmi, self.nav.screen == Screen::Hdmi) {
+            (true, false) => self.stop_hdmi(),
+            (false, true) => self.auto_hdmi(),
+            _ => {}
         }
         // Seen in quick settings: read once the panel closes.
         if quick_was_open && !self.nav.quick_open && self.notifications.iter().any(|n| !n.read) {
@@ -651,6 +664,7 @@ impl Shell {
             Effect::LaunchApp(i) => match data::APPS[i].builtin {
                 Builtin::Settings => self.nav.open_settings(CAT_DISPLAY),
                 Builtin::Files => self.nav.open_files(),
+                Builtin::Hdmi => self.nav.open_hdmi(),
             },
             Effect::ClearNotifications => {
                 self.notifications.clear();
@@ -705,6 +719,7 @@ impl Shell {
             Effect::PlayerTracks => self.open_tracks(),
             Effect::PickTrack(i) => self.pick_track(i),
             Effect::StopPlayback => self.stop_playback(),
+            Effect::SelectHdmi(i) => self.select_hdmi(i),
             Effect::Sleep => self.sleep(true),
             Effect::Restart => {
                 self.flush_settings();
@@ -782,6 +797,7 @@ impl Shell {
         if self.player.state == Some(PlaybackState::Playing) {
             self.services.player(PlayerCommand::Pause);
         }
+        self.stop_hdmi();
         self.flush_settings();
         self.asleep = true;
         self.host.set_blank(true);
@@ -801,6 +817,9 @@ impl Shell {
     fn wake(&mut self) {
         self.asleep = false;
         self.host.set_blank(false);
+        if self.nav.screen == Screen::Hdmi {
+            self.auto_hdmi();
+        }
         let standby = std::mem::take(&mut self.tv_standby);
         if standby || self.store.get().cec_take_over_input {
             // Quiet: a box without CEC (or a desktop) wakes all the same.
@@ -962,11 +981,15 @@ impl Shell {
                 DevEvent::Connected { name, .. } => self.flash(format!("{name} connected"), 0),
                 DevEvent::Removed { .. } => {}
                 DevEvent::Volumes { volumes } => self.volumes_changed(volumes),
+                DevEvent::HdmiInputs { inputs } => self.hdmi_inputs_changed(inputs),
             },
             Update::Shell(ShellMessage::Action { action }) => return self.action(action),
             Update::Shell(ShellMessage::Toast { text }) => self.toast(text, 1),
             Update::PlayerConnected(c) => {
                 self.player.connected = c;
+                if !c && self.nav.screen == Screen::Hdmi {
+                    self.hdmi_player_lost();
+                }
                 if !c && self.nav.screen == Screen::Player {
                     self.toast("Playback stopped: the player exited", 2);
                     self.player.state = None;
@@ -987,6 +1010,7 @@ impl Shell {
     pub fn tick(&mut self) {
         let now = Instant::now();
         self.display_changed();
+        self.hdmi_tick(now);
         // Changes made many times a second (volume) are written a moment later.
         if self.save_retry_at.is_none_or(|t| now >= t) {
             match self.store.flush_due() {
@@ -1041,7 +1065,8 @@ impl Shell {
         let now = Instant::now();
         let on = |c: bool, t: Option<Instant>| t.filter(|_| c);
         let saver = self.store.get().screen_saver_minutes;
-        let playing = self.player.state == Some(PlaybackState::Playing);
+        let playing =
+            self.player.state == Some(PlaybackState::Playing) || self.hdmi.video;
         // The clock (and the notifications' times) at the next minute.
         let secs = unix_now().max(0) as u64;
         let minute = now + Duration::from_secs(60 - secs % 60) + Duration::from_millis(20);
@@ -1059,6 +1084,7 @@ impl Shell {
             self.mode_confirm.as_ref().map(|c| c.deadline),
             // Its countdown, second by second.
             on(confirming, Some(now + Duration::from_secs(1))),
+            self.next_hdmi_tick(),
             self.revert_mode_at,
             on(saver > 0 && !self.asleep && !playing, Some(self.last_input + Duration::from_secs(saver as u64 * 60))),
             on(!self.asleep, Some(minute)),
@@ -1111,7 +1137,7 @@ impl Shell {
             changed = true;
         }
         let saver = self.store.get().screen_saver_minutes;
-        let playing = self.player.state == Some(PlaybackState::Playing);
+        let playing = self.player.state == Some(PlaybackState::Playing) || self.hdmi.video;
         if saver > 0 && !self.asleep && !playing && now.duration_since(self.last_input) >= Duration::from_secs(saver as u64 * 60) {
             self.sleep(false);
         }
@@ -1332,6 +1358,7 @@ impl Shell {
             Screen::Files => self.sync_files(&ui),
             Screen::Keyboard => self.sync_keyboard(&ui),
             Screen::Choice => self.sync_choice(&ui, cached_choice),
+            Screen::Hdmi => self.sync_hdmi(&ui),
             _ => {}
         }
 
@@ -1347,7 +1374,9 @@ impl Shell {
                 .unwrap_or_default();
             ui.set_player_subtitle(format!("{}{fps}", now.subtitle).into());
         }
-        ui.set_player_video(p.video && screen == Screen::Player);
+        ui.set_player_video(
+            (p.video && screen == Screen::Player) || (self.hdmi.video && screen == Screen::Hdmi),
+        );
         ui.set_player_playing(p.state == Some(PlaybackState::Playing));
         self.sync_player_controls(&ui);
         let info_open = self.nav.player_info && screen == Screen::Player;

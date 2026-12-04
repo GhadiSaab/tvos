@@ -4,8 +4,10 @@ import { InfoRow, TrackRow } from "types.slint";
 
 // What plays and how: codecs, decoder, display, sound path. Slides in from
 // the right over the video; Up/Down scroll, Back closes.
-component InfoPanel {
+export component InfoPanel {
     in property <bool> open;
+    in property <string> title: "Playback information";
+    in property <string> hint: "▲ ▼  scroll   ·   Back  close";
     in property <[InfoRow]> rows;
     in property <int> scroll;
     width: 1920px;
@@ -24,7 +26,7 @@ component InfoPanel {
         Text {
             x: 56px;
             y: 52px;
-            text: "Playback information";
+            text: root.title;
             color: Theme.text;
             font-family: Theme.display-font;
             font-size: 36px;
@@ -33,7 +35,7 @@ component InfoPanel {
         Text {
             x: 56px;
             y: 102px;
-            text: "▲ ▼  scroll   ·   Back  close";
+            text: root.hint;
             color: Theme.text-3;
             font-family: Theme.ui-font;
             font-size: 20px;

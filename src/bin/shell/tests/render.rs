@@ -67,3 +67,40 @@ fn quick_settings_panel_slides_in() {
     // First tile focused (white).
     assert_eq!(pixel(&p, 1450, 300), FOCUS);
 }
+
+#[test]
+fn hdmi_waiting_picker_live_info_and_unplug_render() {
+    let empty = render("hdmi-empty", "boot right right ok");
+    assert_eq!(pixel(&empty, 1900, 700), GROUND);
+    assert_ne!(
+        pixel(&empty, 103, 140),
+        GROUND,
+        "HDMI heading in the waiting state"
+    );
+
+    let picker = render("hdmi-picker", "boot hdmi-inputs:2 right right ok");
+    assert_eq!(pixel(&picker, 1100, 215), FOCUS);
+
+    let info = render(
+        "hdmi-info",
+        "boot right right ok hdmi-inputs:1 hdmi-signal info",
+    );
+    let panel = pixel(&info, 1900, 700);
+    // Software rendering onto a transparent video overlay can round a
+    // colour component down by one.
+    assert!(panel
+        .into_iter()
+        .zip(SURFACE_1)
+        .all(|(p, s)| p.abs_diff(s) <= 1));
+    assert_eq!(
+        pixel(&info, 10, 10),
+        [0; 3],
+        "live picture area stays clear"
+    );
+
+    let unplug = render(
+        "hdmi-unplug",
+        "boot hdmi-inputs:1 right right ok hdmi-signal info hdmi-inputs:0",
+    );
+    assert_eq!(pixel(&unplug, 1900, 700), GROUND);
+}
