@@ -1,7 +1,7 @@
 #!/bin/sh
 # Boot the TV OS image in QEMU.
-#   run-qemu.sh            window (GTK/SDL), serial console on stdio
-#   run-qemu.sh headless   no window; QMP socket for screenshots and keys
+#   run-qemu.sh            GTK window with host PulseAudio output
+#   run-qemu.sh headless   no window or host audio
 #
 # BT_HOST=vvvv:pppp passes the host's USB Bluetooth adapter (lsusb shows its
 # id, e.g. 8087:0033 for Intel AX211) to the VM, to pair real controllers
@@ -19,6 +19,26 @@
 set -eu
 DIR="$(cd "$(dirname "$0")" && pwd)"
 MODE="${1:-window}"
+case "$MODE" in
+    -h|--help)
+        cat <<'HELP'
+Usage: run-qemu.sh [window|headless]
+
+Windowed mode plays sound through the host's PulseAudio server, including
+PipeWire's PulseAudio compatibility server. QEMU must support the pa driver.
+Use TVOS_QEMU_AUDIO=none to run a silent window. Headless mode is always silent.
+Leave PULSE_SERVER unset to use your current desktop session's audio server.
+HELP
+        exit 0 ;;
+    window) DISPLAY_OPTS="-display gtk,zoom-to-fit=on"; AUDIO="${TVOS_QEMU_AUDIO:-pa}" ;;
+    headless) DISPLAY_OPTS="-display none"; AUDIO=none ;;
+    *) echo "Unknown QEMU mode '$MODE'. See run-qemu.sh --help." >&2; exit 2 ;;
+esac
+case "$AUDIO" in
+    pa|none) ;;
+    *) echo "TVOS_QEMU_AUDIO must be pa or none." >&2; exit 2 ;;
+esac
+
 QMP="${QMP_SOCKET:-$DIR/qmp.sock}"
 ENCORE_SETUP=off
 NET="user,id=net0"
@@ -34,11 +54,6 @@ if [ -n "${ENCORE_LAN:-}" ]; then
     ENCORE_SETUP="$ENCORE_LAN:$port"
     NET="$NET,hostfwd=tcp:$ENCORE_SETUP-:$port"
 fi
-
-case "$MODE" in
-    headless) DISPLAY_OPTS="-display none" ;;
-    *)        DISPLAY_OPTS="-display gtk,zoom-to-fit=on" ;;
-esac
 
 BT_OPTS=""
 if [ -n "${BT_HOST:-}" ]; then
@@ -71,7 +86,7 @@ exec qemu-system-x86_64 \
     -netdev "$NET" -device virtio-net-pci,netdev=net0 \
     "$@" \
     -device qemu-xhci \
-    -audiodev none,id=snd0 \
+    -audiodev "$AUDIO,id=snd0" \
     -device ich9-intel-hda -device hda-output,audiodev=snd0 \
     $BT_OPTS \
     $DISC_OPTS \

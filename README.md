@@ -33,9 +33,9 @@ with its reasons: see the [decision records](docs/decisions/).
 
 ## Try it in a virtual machine
 
-You need an x86-64 Linux PC with QEMU (`qemu-system-x86_64`, with its GTK
-display), zstd and write access to `/dev/kvm`: without KVM the VM is very slow
-and may not start. Nothing is installed on the host. Download the QEMU
+You need an x86-64 Linux PC with QEMU (`qemu-system-x86_64`, with GTK and
+PulseAudio support), zstd and write access to `/dev/kvm`. Without KVM the
+VM is very slow and may not start. Download the QEMU
 archive and its `.sha256` from the
 [latest release](https://github.com/RichardDorian/tvos/releases/latest), then:
 
@@ -46,17 +46,20 @@ cd tvos-*-qemu/
 ./run-qemu.sh
 ```
 
-Use the arrows, Enter and Esc ([all keys](#controls)). The virtual machine
-has no GPU decoding and its sound is not played, so judge playback on a real
-PC. Release images don't include the artwork shown above: Home has a plain
-background.
+Use the arrows, Enter and Esc ([all keys](#controls)). The VM has no GPU
+decoding. Windowed QEMU plays sound through the desktop's PulseAudio server,
+including PipeWire's PulseAudio compatibility server. Launch it as the user
+signed into the desktop so QEMU can reach that session's audio socket.
+`TVOS_QEMU_AUDIO=none ./run-qemu.sh` opens a silent window. Headless smoke
+runs are always silent. Release images show a plain Home background.
 
 ### Try Spotify Connect in QEMU
 
 Build the QEMU image with `just image qemu`, then run
 `bash test-spotify.sh`. The launcher needs QEMU with GTK and Python's
 `zeroconf` package. On NixOS it starts a Nix shell with those tools if
-they are missing.
+they are missing. That QEMU build includes the PulseAudio client backend.
+Use `TVOS_QEMU_AUDIO=none bash test-spotify.sh` for a silent run.
 
 Open **App Store**, install **Encore**, then open it from Home. Scan its
 QR from a phone on the same LAN and paste the Soloist key on that page.
