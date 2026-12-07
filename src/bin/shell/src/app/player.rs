@@ -170,6 +170,8 @@ impl Shell {
         }
         // Full screen now: the preview gives up the player.
         self.preview_yield();
+        // One player: an app's sound stops for this.
+        self.audio_stop(Some("Something else is playing".into()));
         self.load_poster(now.about.as_ref().and_then(|a| a.poster.clone()));
         self.player.now = Some(now);
         self.player.stats = None;
@@ -367,6 +369,9 @@ impl Shell {
 
     pub(super) fn player_event(&mut self, ev: PlayerEvent) {
         if self.preview_event(&ev) {
+            return;
+        }
+        if self.audio_player_event(&ev) {
             return;
         }
         match ev {

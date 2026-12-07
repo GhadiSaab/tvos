@@ -335,6 +335,7 @@ impl Tv {
             | Event::Visible(_)
             | Event::PlaybackProgress(_)
             | Event::TextEntered { .. }
+            | Event::Audio(_)
             | Event::ResolveChannel { .. }
             | Event::RefreshLineup { .. }
             | Event::Stop => {}

@@ -23,6 +23,7 @@ this workspace.
 | [Releasing an app](package.md) | The package and `tvos-package.toml` the App Store installs |
 | [UI and input](ui-and-input.md) | `start`, `run`, events, actions, focus, the design system, text entry |
 | [Video player](player.md) | `play`, `PlaybackProgress`, `PlaybackEnded`, resuming, servers |
+| [Sound](audio.md) | `audio_start`: sound the app makes itself, played while it stays on screen |
 | [Content for Home](content.md) | `publish`: featured titles, Continue watching, rows |
 | [Live TV](live-tv.md) | Channel providers: `publish_lineup`, `publish_guide`, resolving a channel when it is tuned to |
 | [URIs](uri.md) | Opening links, and the links an app opens |

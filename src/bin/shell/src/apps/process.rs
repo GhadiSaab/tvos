@@ -286,6 +286,7 @@ impl Running {
             data_dir: data.to_string_lossy().into_owned(),
             cache_dir: cache.to_string_lossy().into_owned(),
             preferences: start.preferences,
+            features: vec![tvos_ipc::app::FEATURE_AUDIO_STREAM.to_string()],
         };
         let (acks, id) = (writer.clone(), m.id.clone());
         std::thread::Builder::new().name(format!("app {id}")).spawn(move || {

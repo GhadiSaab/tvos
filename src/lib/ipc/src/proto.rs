@@ -273,6 +273,10 @@ pub struct CustomInput {
     /// one, and without a source that knows, it is a stream.
     #[serde(default)]
     pub duration_ms: Option<u64>,
+    /// Samples are made in real time. The player keeps a short sound queue
+    /// so controls and new samples reach the output promptly.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub live: bool,
     /// The video: its first video stream. Without, sound only.
     #[serde(default)]
     pub video: Option<SourceSpec>,
@@ -284,6 +288,10 @@ pub struct CustomInput {
     /// The subtitle tracks, which `SetSubtitles` can change while it plays.
     #[serde(default)]
     pub subtitles: Vec<SubtitleSpec>,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// Where one stream comes from.
@@ -1481,5 +1489,22 @@ mod tests {
         let set: PlayerCommand =
             serde_json::from_str(r#"{"type":"set-subtitles","subtitles":[]}"#).unwrap();
         assert!(matches!(set, PlayerCommand::SetSubtitles { .. }));
+    }
+
+    #[test]
+    fn live_custom_audio_is_opt_in() {
+        let normal: PlayerInput = serde_json::from_str(r#"{"kind":"custom","audio":[]}"#).unwrap();
+        let PlayerInput::Custom(normal) = normal else {
+            panic!()
+        };
+        assert!(!normal.live);
+
+        let live: PlayerInput =
+            serde_json::from_str(r#"{"kind":"custom","live":true,"audio":[]}"#).unwrap();
+        let PlayerInput::Custom(live) = live else {
+            panic!()
+        };
+        assert!(live.live);
+        assert!(!serde_json::to_string(&normal).unwrap().contains("\"live\""));
     }
 }

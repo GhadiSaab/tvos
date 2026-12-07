@@ -120,20 +120,20 @@ fn opens_updates_or_removes_an_installed_app() {
 #[test]
 fn adds_a_repository() {
     // The last card opens Repositories.
-    let (p, _) = render("repositories", "right ok");
+    let (p, _) = render("repositories", "right right ok");
     assert_eq!(
         pixel(&p, 96 + 650, 54 + 230 + 48),
         WHITE,
         "the first row focused"
     );
-    let (_, log) = render("add", "right ok typed:DimMarr/tvos-jellyfin");
+    let (_, log) = render("add", "right right ok typed:DimMarr/tvos-jellyfin");
     assert!(
         log.contains("store: adding repository DimMarr/tvos-jellyfin"),
         "{log}"
     );
-    let (_, log) = render("add-bad", "right ok typed:not-a-repository");
+    let (_, log) = render("add-bad", "right right ok typed:not-a-repository");
     assert!(!log.contains("store: adding repository"), "{log}");
-    let (_, log) = render("add-twice", "right ok typed:RichardDorian/tvos");
+    let (_, log) = render("add-twice", "right right ok typed:RichardDorian/tvos");
     assert!(
         !log.contains("store: adding repository"),
         "already there: {log}"

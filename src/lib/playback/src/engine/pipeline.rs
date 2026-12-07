@@ -581,12 +581,23 @@ impl Pipeline {
 
     /// The next frame, from the source that is behind.
     pub(super) fn next_frame(&mut self) -> Result<Frame, String> {
+        let live = self.custom.as_ref().is_some_and(|c| c.input.live);
         if self.parts.len() == 1 {
             // One source (a container, or a custom input with only video or
             // only sound): its offset still applies.
             let p = &mut self.parts[0];
             let shift = |t: Option<i64>| t.map(|t| t + p.offset_us);
-            return Ok(match p.media.next_frame()? {
+            let frame = match p.media.next_frame() {
+                Ok(f) => f,
+                // A live producer's close can surface as an FFmpeg demux or
+                // decoder error rather than EOF (streaming WAV on a FIFO).
+                Err(e) if live => {
+                    log::debug!("live input ended: {e}");
+                    Frame::End
+                }
+                Err(e) => return Err(e),
+            };
+            return Ok(match frame {
                 Frame::Video(t) => {
                     let t = shift(t);
                     p.last_us = t.unwrap_or(p.last_us);
@@ -607,7 +618,14 @@ impl Pipeline {
                 return Ok(Frame::End);
             };
             let p = &mut self.parts[k];
-            let frame = p.media.next_frame()?;
+            let frame = match p.media.next_frame() {
+                Ok(f) => f,
+                Err(e) if live => {
+                    log::debug!("live input ended: {e}");
+                    Frame::End
+                }
+                Err(e) => return Err(e),
+            };
             let shift = |t: Option<i64>| t.map(|t| t + p.offset_us);
             match frame {
                 Frame::End => p.done = true,
@@ -997,6 +1015,7 @@ mod tests {
         CustomInput {
             title: Some("A film".into()),
             duration_ms: Some(3000),
+            live: false,
             video: Some(raw(v.into(), "hevc")),
             audio: vec![
                 audio(a1.into(), "eng", false),
@@ -1204,6 +1223,81 @@ mod tests {
             ..Default::default()
         };
         assert!(Pipeline::custom(bad, Arc::new(|| false)).is_err());
+    }
+
+    /// An app's audio stream (decision 0035): a WAV header then samples,
+    /// written into a pipe as the app makes them, read as a sound-only
+    /// custom input with no length. It opens on the header and a little
+    /// sound, plays what comes, and ends when the app closes the pipe.
+    #[test]
+    fn an_apps_audio_stream_plays_from_a_pipe() {
+        let dir = std::env::temp_dir().join(format!("tvos-pipeline-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("stream.wav");
+        let _ = std::fs::remove_file(&path);
+        let c = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        let p = path.clone();
+        let writer = std::thread::spawn(move || {
+            use std::io::Write;
+            let mut f = std::fs::OpenOptions::new().write(true).open(p).unwrap();
+            let mut h = [0u8; 44];
+            h[0..4].copy_from_slice(b"RIFF");
+            h[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+            h[8..16].copy_from_slice(b"WAVEfmt ");
+            h[16..20].copy_from_slice(&16u32.to_le_bytes());
+            h[20..22].copy_from_slice(&1u16.to_le_bytes());
+            h[22..24].copy_from_slice(&2u16.to_le_bytes());
+            h[24..28].copy_from_slice(&44_100u32.to_le_bytes());
+            h[28..32].copy_from_slice(&176_400u32.to_le_bytes());
+            h[32..34].copy_from_slice(&4u16.to_le_bytes());
+            h[34..36].copy_from_slice(&16u16.to_le_bytes());
+            h[36..40].copy_from_slice(b"data");
+            h[40..44].copy_from_slice(&u32::MAX.to_le_bytes());
+            f.write_all(&h).unwrap();
+            // One second, in pieces of 100 ms, as an app would.
+            let piece = vec![0x10u8; 17_640];
+            for _ in 0..10 {
+                f.write_all(&piece).unwrap();
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        });
+        let input = CustomInput {
+            live: true,
+            audio: vec![AudioSpec {
+                source: SourceSpec {
+                    format: Some("wav".into()),
+                    ..SourceSpec::new(path.to_string_lossy())
+                },
+                language: None,
+                title: None,
+                default: true,
+            }],
+            ..Default::default()
+        };
+        let mut p = Pipeline::custom(input, Arc::new(|| false)).expect("opens");
+        assert_eq!((p.info().video, p.selected().0), (None, Some(0)));
+        assert_eq!(p.set_audio_output(44_100, 2, 16).unwrap(), 2);
+        let (mut bytes, mut last) = (0usize, -1i64);
+        loop {
+            match p.next_frame().unwrap() {
+                Frame::Audio(t) => {
+                    if let Some(t) = t {
+                        assert!(t > last, "times go up");
+                        last = t;
+                    }
+                    bytes += p.audio().unwrap().len();
+                }
+                Frame::End => break,
+                Frame::Video(_) => panic!("no video"),
+            }
+        }
+        writer.join().unwrap();
+        assert!(bytes > 0, "sound came through");
+        assert!(
+            (900_000..=1_000_000).contains(&last),
+            "a second of it: last at {last}"
+        );
     }
 
     /// The first video frame from here on: its time.

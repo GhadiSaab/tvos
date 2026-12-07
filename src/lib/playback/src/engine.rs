@@ -47,6 +47,9 @@ use tvos_media::video::{
 const RING_BUDGET_BYTES: usize = 160 << 20;
 /// Audio decoded ahead of the device.
 const AUDIO_AHEAD_US: i64 = 2_000_000;
+/// A live app stream has no video clock to protect: keep enough for
+/// scheduling jitter without making its controls feel seconds behind.
+const LIVE_AUDIO_AHEAD_US: i64 = 250_000;
 /// Decoded sound is queued in chunks of at least this long: some decoders
 /// give tiny frames (TrueHD: 40 samples, 1200 a second), and each chunk
 /// costs the sound thread locks, a write, a delay query and a clock update.
@@ -63,6 +66,13 @@ const WRITTEN_KEEP_US: i64 = 600_000;
 const SENT_VOLUME_US: u64 = 5_000_000;
 
 type Emit = Arc<dyn Fn(PlayerEvent) + Send + Sync>;
+
+fn audio_ahead_us(input: &PlayerInput) -> i64 {
+    match input {
+        PlayerInput::Custom(c) if c.live => LIVE_AUDIO_AHEAD_US,
+        _ => AUDIO_AHEAD_US,
+    }
+}
 
 struct AudioQueue {
     /// (generation, pts in µs, samples in the output format as bytes).
@@ -148,6 +158,7 @@ struct Shared {
     last_video_pts: AtomicI64,
     audio: Mutex<AudioQueue>,
     audio_cv: Condvar,
+    audio_ahead_us: i64,
     sink: Mutex<Option<Sink>>,
     /// The output as audiod last reported it: what decides the format.
     output: Mutex<Option<ActiveOutput>>,
@@ -694,7 +705,7 @@ fn decode_loop(sh: Arc<Shared>, mut media: Pipeline) {
             continue;
         }
         // Don't run further ahead of the sound than the queue allows.
-        if sh.fmt().channels > 0 && sh.audio.lock().unwrap().queued_us > AUDIO_AHEAD_US {
+        if sh.fmt().channels > 0 && sh.audio.lock().unwrap().queued_us > sh.audio_ahead_us {
             std::thread::sleep(Duration::from_millis(20));
             continue;
         }
@@ -2152,6 +2163,7 @@ impl Session {
                 queued_us: 0,
             }),
             audio_cv: Condvar::new(),
+            audio_ahead_us: audio_ahead_us(input),
             sink: Mutex::new(sink.as_ref().map(|s| s.sink.clone())),
             audio_format: Mutex::new(audio_format),
             pcm_rates,
@@ -2537,16 +2549,28 @@ fn gpu_kernel_driver() -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        hw_device, output_bits, output_rate, passthrough_mode, scale, summary, take_back,
-        timeshift, volume_now, AudioFormat, Merger, SentVolume, Session, Sink,
+        audio_ahead_us, hw_device, output_bits, output_rate, passthrough_mode, scale, summary,
+        take_back, timeshift, volume_now, AudioFormat, Merger, SentVolume, Session, Sink,
+        AUDIO_AHEAD_US, LIVE_AUDIO_AHEAD_US,
     };
     use std::collections::VecDeque;
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
     use tvos_ipc::PlayerEvent;
-    use tvos_ipc::{DynamicRange, PlaybackStats, VideoStats};
+    use tvos_ipc::{CustomInput, DynamicRange, PlaybackStats, PlayerInput, VideoStats};
     use tvos_media::video::{mono_ns, Pick};
+
+    #[test]
+    fn live_audio_has_a_short_decode_queue() {
+        let normal = PlayerInput::container("film.mkv", vec![]);
+        let live = PlayerInput::Custom(CustomInput {
+            live: true,
+            ..Default::default()
+        });
+        assert_eq!(audio_ahead_us(&normal), AUDIO_AHEAD_US);
+        assert_eq!(audio_ahead_us(&live), LIVE_AUDIO_AHEAD_US);
+    }
 
     /// A Blu-ray's folder made by tools/make-test-disc.py, in
     /// TVOS_TEST_BLURAY (skipped without): its film opens with the
@@ -3511,6 +3535,7 @@ mod tests {
         let input = CustomInput {
             title: None,
             duration_ms: Some(6000),
+            live: false,
             video: Some(SourceSpec {
                 format: Some("hevc".into()),
                 frame_rate: Some((25, 1)),

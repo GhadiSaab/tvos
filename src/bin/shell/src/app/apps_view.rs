@@ -372,6 +372,7 @@ impl Shell {
                 }
                 r.send(&AppEvent::Open { uri });
                 self.apps.running.push(r);
+                self.audio_follow_top();
                 self.nav.open_app();
                 if let Some(ui) = self.ui.upgrade() {
                     ui.set_app_name(entry.manifest.name.as_str().into());
@@ -445,6 +446,7 @@ impl Shell {
         for mut r in self.apps.running.drain(..).rev() {
             r.stop(self.apps.stop_timeout);
         }
+        self.audio_follow_top();
         self.system_news();
     }
 
@@ -479,6 +481,7 @@ impl Shell {
                 ui.set_app_color(data::rgb(a.manifest.color));
             }
         }
+        self.audio_follow_top();
         self.system_news();
     }
 
@@ -632,6 +635,7 @@ impl Shell {
             req @ (AppRequest::ChannelResolved { .. } | AppRequest::LineupRefreshed { .. }) => {
                 self.live_answer(&id, req)
             }
+            AppRequest::Audio(a) => self.app_audio(generation, top, a),
         }
     }
 

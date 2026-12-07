@@ -25,6 +25,7 @@ use tvos_ipc::*;
 use tvos_settings::{KeyboardLayout, PowerButton, Store};
 
 mod apps_view;
+mod audio_stream;
 mod featured_view;
 mod home_apps;
 mod keyboard_view;
@@ -37,6 +38,7 @@ mod trickplay;
 mod volume;
 
 use apps_view::*;
+use audio_stream::*;
 use featured_view::*;
 use home_apps::*;
 use keyboard_view::*;
@@ -245,6 +247,8 @@ pub struct Shell {
     input_devices: Option<Vec<tvos_input::InputDevice>>,
 
     player: PlayerView,
+    /// An app's audio stream (decision 0035).
+    app_audio: Option<AudioStream>,
     revert_mode_at: Option<Instant>,
     mode_switched: bool,
     /// VRR is on for the current video (seamless matching).
@@ -405,6 +409,7 @@ impl Shell {
             home_move: None,
             input_devices: None,
             player: PlayerView::default(),
+            app_audio: None,
             revert_mode_at: None,
             mode_switched: false,
             vrr_on: false,

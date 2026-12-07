@@ -436,6 +436,7 @@ impl Settings {
             Event::Visible(_)
             | Event::PlaybackProgress(_)
             | Event::PlaybackEnded(_)
+            | Event::Audio(_)
             | Event::ResolveChannel { .. }
             | Event::RefreshLineup { .. } => {}
         }

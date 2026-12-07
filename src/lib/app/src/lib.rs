@@ -29,6 +29,7 @@
 //! [`start`] must come before the first Slint component is made: it
 //! installs the platform that draws for the shell.
 
+pub mod audio;
 pub mod manifest;
 mod platform;
 pub mod uri;
@@ -41,10 +42,10 @@ use std::rc::Rc;
 use tvos_ipc::app::*;
 
 pub use tvos_ipc::app::{
-    AppInfo, AppSource, Channel, ChannelKind, ChannelRef, ChannelSource, Chapter, ContentItem,
-    DisplayInfo, FeaturedDetails, InputDeviceInfo, LiveChannel, LiveStream, PlayAbout, PlayRequest,
-    PlaybackProgress, PlaybackResult, PowerAction, Preferences, Programme, Rect, SystemEvent,
-    SystemRequest, TextLayout, Tone, TrickplayImage, WireMode,
+    AppInfo, AppSource, AudioEvent, Channel, ChannelKind, ChannelRef, ChannelSource, Chapter,
+    ContentItem, DisplayInfo, FeaturedDetails, InputDeviceInfo, LiveChannel, LiveStream, PlayAbout,
+    PlayRequest, PlaybackProgress, PlaybackResult, PowerAction, Preferences, Programme, Rect,
+    SystemEvent, SystemRequest, TextLayout, Tone, TrickplayImage, WireMode,
 };
 pub use tvos_ipc::Action;
 pub use tvos_storage::{CacheStorage, LocalStorage};
@@ -73,6 +74,8 @@ pub enum Event {
     /// The system API's news (system apps only, after
     /// `SystemRequest::Subscribe`).
     System(SystemEvent),
+    /// The app's audio stream ([`App::audio_start`]) started or ended.
+    Audio(AudioEvent),
     /// The app is being stopped: save now. [`App::run`] returns after this
     /// event's handler; the process is killed if it doesn't exit soon after.
     Stop,
@@ -134,6 +137,7 @@ struct Inner {
     handler: RefCell<Option<Box<dyn FnMut(Event)>>>,
     script_steps: RefCell<Option<Box<dyn FnMut(&str) -> bool>>>,
     next_text_id: Cell<u32>,
+    features: Vec<String>,
 }
 
 thread_local! {
@@ -171,6 +175,7 @@ pub fn start() -> Result<App, Error> {
             handler: RefCell::new(None),
             script_steps: RefCell::new(None),
             next_text_id: Cell::new(1),
+            features: welcome.features.clone(),
         }),
     };
     CURRENT.with(|c| *c.borrow_mut() = Some(app.clone()));
@@ -370,6 +375,33 @@ impl App {
         });
     }
 
+    /// The shell offers `feature` ([`audio::FEATURE`]...): an older one
+    /// doesn't.
+    pub fn has_feature(&self, feature: &str) -> bool {
+        self.inner.features.iter().any(|f| f == feature)
+    }
+
+    /// Play sound the app makes itself while it stays on screen
+    /// (docs/apps/audio.md): [`Event::Audio`] says where to write it
+    /// ([`audio::Writer`]). Only where [`App::has_feature`]`(audio::FEATURE)`.
+    pub fn audio_start(&self, rate: u32, channels: u16) {
+        self.send(AppRequest::Audio(AudioRequest::Start { rate, channels }));
+    }
+
+    /// Hold the stream's sound where it is, silent until [`App::audio_resume`].
+    pub fn audio_pause(&self) {
+        self.send(AppRequest::Audio(AudioRequest::Pause));
+    }
+
+    pub fn audio_resume(&self) {
+        self.send(AppRequest::Audio(AudioRequest::Resume));
+    }
+
+    /// End the audio stream.
+    pub fn audio_stop(&self) {
+        self.send(AppRequest::Audio(AudioRequest::Stop));
+    }
+
     /// The system API (system apps only: the shell stops any other app
     /// that uses it).
     pub fn system(&self, request: SystemRequest) {
@@ -408,6 +440,7 @@ mod tests {
             data_dir: data_dir.into(),
             cache_dir: cache_dir.into(),
             preferences: Default::default(),
+            features: vec![],
         };
         let p = |s: &str| std::path::PathBuf::from(s);
         assert_eq!(

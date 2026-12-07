@@ -30,3 +30,18 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExWgV50u/MeZlQbtULAUqRzUtCcuT
 TXtIx0rJiYfQvIvKpNrubBpAe97uEcEBHhA8tNIUWWms0vGdJmCa67/vsA==
 -----END PUBLIC KEY-----
 """ }]
+
+[[apps]]
+id = "dev.ghadisaab.encore"
+source = "github:GhadiSaab/tvos-encore"
+name = "Encore"
+summary = "Play Spotify on the TV from your phone"
+description = "Turns the TV into a Spotify Connect speaker with Spotify's own Soloist player: choose the TV in the Spotify app on your phone and the music plays here, with the cover, the progress and the queue on screen. Set up once with a key from your Spotify account, typed on your phone. Music stops when you leave the app."
+color = "#D9480F"
+mono = "En"
+icon = "https://raw.githubusercontent.com/GhadiSaab/tvos-encore/main/encore-tile.png"
+screenshots = [
+    "https://raw.githubusercontent.com/GhadiSaab/tvos-encore/main/docs/screenshots/playing.png",
+    "https://raw.githubusercontent.com/GhadiSaab/tvos-encore/main/docs/screenshots/setup.png",
+]
+categories = ["music"]

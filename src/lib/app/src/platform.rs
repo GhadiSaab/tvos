@@ -332,6 +332,7 @@ fn event(e: AppEvent) {
         AppEvent::PlaybackEnded(r) => Event::PlaybackEnded(r),
         AppEvent::TextEntered { id, text } => Event::TextEntered { id, text },
         AppEvent::System(s) => Event::System(s),
+        AppEvent::Audio(a) => Event::Audio(a),
         AppEvent::Stop => Event::Stop,
         AppEvent::ResolveChannel { id, channel } => Event::ResolveChannel { id, channel },
         AppEvent::RefreshLineup { id } => Event::RefreshLineup { id },
@@ -397,6 +398,9 @@ pub(crate) fn install(exe: &str) -> Result<(Link, Welcome), Error> {
                 data_dir: data_dir.to_string_lossy().into_owned(),
                 cache_dir: cache_dir.to_string_lossy().into_owned(),
                 preferences: Preferences::default(),
+                // What this SDK's shell offers: a scripted run logs the
+                // requests instead.
+                features: vec![FEATURE_AUDIO_STREAM.to_string()],
             };
             let link = Link(Rc::new(None));
             (
