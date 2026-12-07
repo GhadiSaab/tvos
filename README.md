@@ -53,10 +53,10 @@ background.
 
 ### Try Spotify Connect in QEMU
 
-Build the QEMU image with `just image qemu`, then install Python's
-`zeroconf` package and run `./test-spotify.sh`. On the test host with Nix,
-the needed tools can be supplied with
-`nix-shell -p qemu_kvm 'python3.withPackages (p: [p.zeroconf])' --run ./test-spotify.sh`.
+Build the QEMU image with `just image qemu`, then run
+`bash test-spotify.sh`. The launcher needs QEMU with GTK and Python's
+`zeroconf` package. On NixOS it starts a Nix shell with those tools if
+they are missing.
 
 Open **App Store**, install **Encore**, then open it from Home. Scan its
 QR from a phone on the same LAN and paste the Soloist key on that page.
