@@ -1244,6 +1244,7 @@ mod tests {
         };
         let mut p = Pipeline::custom(input, Arc::new(|| false)).expect("opens");
         assert_eq!((p.info().video, p.selected().0), (None, Some(0)));
+        assert_eq!(p.set_audio_output(44_100, 2, 16).unwrap(), 2);
         let (mut bytes, mut last) = (0usize, -1i64);
         loop {
             match p.next_frame().unwrap() {

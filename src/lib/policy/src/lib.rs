@@ -779,7 +779,13 @@ mod tests {
     #[test]
     fn store_from_the_repository() {
         let s = StorePolicy::load_from(&repo_policy().join("store.toml")).unwrap();
-        assert_eq!(s.repositories, vec!["RichardDorian/tvos".to_string()]);
+        assert_eq!(
+            s.repositories,
+            vec![
+                "RichardDorian/tvos".to_string(),
+                "GhadiSaab/tvos-encore".to_string()
+            ]
+        );
     }
 
     #[test]
