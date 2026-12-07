@@ -589,10 +589,10 @@ try:
             check(re.search(r"api: websocket server listening on 127\.0\.0\.1:\d+", log) is not None,
                   "Soloist: started, its WebSocket on a free port of 127.0.0.1")
             if os.environ.get("ENCORE_PLAYED"):
-                # Played from a phone during ENCORE_WAIT: the sound went
-                # through Encore's libpulse.so.0 into an audio stream.
-                check(re.search(r"(?i)sample format:", log) is not None, "Soloist: its log shows the sample format")
+                check("Encore PulseAudio: sample format:" in log, "Soloist: the PulseAudio bridge logs its PCM format")
                 check(wait_re(r"audio: a stream for app run \d+, \d+ Hz, \d+ channels", 0), "the shell opened an audio stream for Encore")
+                check(wait_re(r"player info: opened audio-\d+-\d+ .*audio Some\(\(\"pcm_s16le\"", 0),
+                      "the player opened Encore's PCM stream")
             print(f"\n{len(failures)} failure(s); screenshots, serial.log and soloist.log in {OUT}")
             sys.exit(1 if failures else 0)
 
