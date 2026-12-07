@@ -36,9 +36,10 @@ app.run(move |event| match event {
   The shell answers `AudioEvent::Started { path }`, a pipe the app writes
   into: `audio::Writer` writes the WAV header, then the samples. A stream
   already open ends first.
-- The player decodes about 2 s ahead of the speakers and the pipe holds a
-  little more: writes block once it is full, which paces the app. What
-  is written plays that much later.
+- A live stream keeps at most 250 ms decoded ahead, and its pipe is kept
+  small. The producer still has its own buffering, but the TV OS player
+  adds no 2 s video-playback queue. Writes block once the pipe is full,
+  which paces the app.
 - `audio_pause()` holds the sound at once, `audio_resume()` goes on.
   To drop what is queued (a new track, a seek), stop the stream and start
   another.

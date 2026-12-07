@@ -984,6 +984,7 @@ mod tests {
         CustomInput {
             title: Some("A film".into()),
             duration_ms: Some(3000),
+            live: false,
             video: Some(raw(v.into(), "hevc")),
             audio: vec![
                 audio(a1.into(), "eng", false),

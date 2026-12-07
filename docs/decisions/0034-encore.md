@@ -48,9 +48,10 @@ certificates (`SSL_CERT_FILE`).
   Resume, Stop})` and `AppEvent::Audio(AudioEvent::{Started { path },
   Ended { error }})`; `Welcome::features` lists `"audio-stream"`, so an
   app tells a shell that has it from an older one.
-- The shell makes a pipe in its run folder and opens the player on it
-  as a sound-only custom input: a WAV header, then S16LE samples. The
-  player needs no change: it reads it like any other input and plays it
+- The shell makes a small pipe in its run folder and opens the player on
+  it as a live, sound-only custom input: a WAV header, then S16LE samples.
+  Live inputs keep 250 ms decoded ahead rather than the video player's 2 s.
+  The player reads it like any other input and plays it
   through the same output stage (the viewer's device, resampling, volume,
   delay, Bluetooth). It plays at once, without a display plan.
 - One player: the stream is the app on top's only. It ends when the

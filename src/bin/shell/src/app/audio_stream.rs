@@ -30,6 +30,7 @@ pub(super) struct AudioStream {
 /// The player's input for a stream read from `path`.
 pub(super) fn stream_input(path: &std::path::Path) -> PlayerInput {
     PlayerInput::Custom(CustomInput {
+        live: true,
         audio: vec![AudioSpec {
             source: SourceSpec {
                 format: Some("wav".into()),
@@ -203,6 +204,7 @@ mod tests {
             panic!("custom");
         };
         assert!(c.video.is_none());
+        assert!(c.live);
         assert_eq!(c.audio.len(), 1);
         assert_eq!(c.audio[0].source.uri, "/run/tvos/a.wav");
         assert_eq!(c.audio[0].source.format.as_deref(), Some("wav"));

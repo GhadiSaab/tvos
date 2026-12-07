@@ -17,6 +17,10 @@ use std::time::{Duration, Instant};
 
 pub use tvos_ipc::app::FEATURE_AUDIO_STREAM as FEATURE;
 
+/// Keep the kernel FIFO small: a live stream already has buffers in its
+/// producer and in the player.
+const PIPE_BYTES: libc::c_int = 16 << 10;
+
 /// The stream's pipe, opened for writing.
 pub struct Writer {
     pipe: File,
@@ -81,6 +85,9 @@ impl Writer {
         unsafe {
             let fl = libc::fcntl(fd, libc::F_GETFL);
             libc::fcntl(fd, libc::F_SETFL, fl & !libc::O_NONBLOCK);
+            if libc::fcntl(fd, libc::F_SETPIPE_SZ, PIPE_BYTES) < 0 {
+                log::debug!("audio: leaving the stream pipe at its default size");
+            }
         }
         let mut w = Writer { pipe };
         w.pipe.write_all(&wav_header(rate, channels))?;
@@ -151,6 +158,11 @@ mod tests {
             &cancel,
         )
         .unwrap();
+        use std::os::fd::AsRawFd;
+        assert_eq!(
+            unsafe { libc::fcntl(w.pipe.as_raw_fd(), libc::F_GETPIPE_SZ) },
+            PIPE_BYTES
+        );
         w.write(&[1, -1]).unwrap();
         drop(w);
         let all = reader.join().unwrap();
