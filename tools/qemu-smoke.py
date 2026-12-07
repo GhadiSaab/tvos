@@ -42,6 +42,20 @@ internet), then set up through the UI, its first film played, stopped
 and resumed.
 `search` (a word in lower case) must find exactly one title, a film other
 than the first: it is searched for and played from the results.
+With ENCORE=path/to/tvos-encore-*.tar.gz (its tools/package.sh, built for
+the box's glibc), Encore is put in /data/apps before the boot and checked:
+it starts and shows its setup page's QR code, the page answers from the
+host (a QEMU port forward), a key is sent from it (ENCORE_KEY, else a
+made-up one), Soloist is downloaded from Spotify's CDN (the VM needs the
+internet) and starts with Encore's libpulse.so.0. ENCORE_ONLY=1 stops
+there (no other check). ENCORE_WAIT=seconds then leaves the box running
+that long, driven by commands written to <out-dir>/ctl, for signing in by
+hand. ENCORE_KEY="" waits for a key pasted on the setup page instead.
+ENCORE_LAN=<this PC's IPv4 address on the home network> forwards Soloist's
+Spotify Connect port and advertises it through Python's zeroconf package.
+Open the forwarded setup URL from this PC, then pick the TV in Spotify
+on a phone on that network. ENCORE_PLAYED=1 checks that the shell opened
+an audio stream during the manual playback test.
 The box boots on a fresh data disk in the output directory (the image's
 own data.ext4, which `just run-qemu` uses, is left alone). Screenshots of
 each step go to the output directory.
@@ -49,17 +63,23 @@ each step go to the output directory.
 usage: tools/qemu-smoke.py <images-dir> <out-dir>
 """
 
+from contextlib import contextmanager
 import json
-import re
 import os
+import re
 import socket
 import subprocess
 import sys
+import tarfile
+import tempfile
 import time
+import urllib.parse
+import urllib.request
 
 IMAGES, OUT = sys.argv[1], sys.argv[2]
 os.makedirs(OUT, exist_ok=True)
-QMP = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "tvos-qmp.sock")
+QMP_DIR = tempfile.TemporaryDirectory(prefix="tvos-qmp-", dir=os.environ.get("XDG_RUNTIME_DIR"))
+QMP = os.path.join(QMP_DIR.name, "qmp.sock")
 SERIAL = os.path.join(OUT, "serial.log")
 # The test VPN's private key, as tools/make-test-drive.sh writes it.
 VPN_KEY = "uBhqbiTG+uLb7qVXQXj6ICzir+DYsyYSh/QiPQjNXmI="
@@ -126,21 +146,23 @@ def mark():
 
 
 def wait_for(text, timeout, since=0):
-    end = time.time() + timeout
-    while time.time() < end:
+    end = time.monotonic() + timeout
+    while True:
         if text in serial_text()[since:]:
             return True
+        if time.monotonic() >= end:
+            return False
         time.sleep(0.2)
-    return False
 
 
 def wait_re(pattern, timeout, since=0):
-    end = time.time() + timeout
-    while time.time() < end:
+    end = time.monotonic() + timeout
+    while True:
         if re.search(pattern, serial_text()[since:]):
             return True
+        if time.monotonic() >= end:
+            return False
         time.sleep(0.2)
-    return False
 
 
 def install_jellyfin(q):
@@ -272,13 +294,247 @@ def jellyfin(q, address, user, password, search=None):
     check("Token=" not in serial_text(), "Jellyfin: the token never appears in any log")
 
 
+ENCORE_ID = "dev.ghadisaab.encore"
+
+
+def make_data(package):
+    with open(DATA, "wb", opener=lambda path, flags: os.open(path, flags, 0o600)) as f:
+        # Allow room for Soloist's binary and its playback cache.
+        f.truncate((512 if package else 64) * 1024 * 1024)
+    with tempfile.TemporaryDirectory(prefix="tvos-smoke-data-") as root:
+        populate = []
+        if package:
+            app = os.path.join(root, "apps", ENCORE_ID)
+            os.makedirs(app)
+            with tarfile.open(package) as archive:
+                archive.extractall(app, filter="data")
+            populate = ["-d", root]
+        subprocess.run([os.path.join(HOST, "mkfs.ext4"), "-F", "-q", "-L", "data",
+                        "-E", "root_owner=0:0", *populate, DATA], check=True)
+
+
+def debugfs_cat(path):
+    r = subprocess.run([os.path.join(HOST, "debugfs"), "-R", f"cat {path}", DATA],
+                       capture_output=True, text=True, errors="replace")
+    return r.stdout
+
+
+def dns_name(msg, i):
+    """A DNS name at `i` (compression followed); the name, where it ends."""
+    labels, end = [], None
+    for _ in range(64):
+        n = msg[i]
+        if n & 0xC0 == 0xC0:
+            end = end or i + 2
+            i = ((n & 0x3F) << 8) | msg[i + 1]
+            continue
+        if n == 0:
+            return ".".join(labels), end or i + 1
+        labels.append(msg[i + 1:i + 1 + n].decode(errors="replace"))
+        i += 1 + n
+    raise ValueError("a DNS name that never ends")
+
+
+def connect_service(pcap):
+    """Soloist's Spotify Connect service, from the VM's mDNS packets in a
+    QEMU filter-dump: {instance, port, txt}, or None."""
+    try:
+        data = open(pcap, "rb").read()
+    except OSError:
+        return None
+    found, i = {}, 24
+    while i + 16 <= len(data):
+        caplen = int.from_bytes(data[i + 8:i + 12], "little")
+        frame, i = data[i + 16:i + 16 + caplen], i + 16 + caplen
+        if len(frame) < 42 or frame[12:14] != b"\x08\x00" or frame[23] != 17:
+            continue
+        ip = 14 + (frame[14] & 0x0F) * 4
+        if int.from_bytes(frame[ip:ip + 2], "big") != 5353:
+            continue
+        msg = frame[ip + 8:]
+        try:
+            counts = [int.from_bytes(msg[4 + 2 * k:6 + 2 * k], "big") for k in range(4)]
+            j = 12
+            for _ in range(counts[0]):
+                j = dns_name(msg, j)[1] + 4
+            for _ in range(sum(counts[1:])):
+                name, j = dns_name(msg, j)
+                rtype, rdlen = int.from_bytes(msg[j:j + 2], "big"), int.from_bytes(msg[j + 8:j + 10], "big")
+                rdata, j = msg[j + 10:j + 10 + rdlen], j + 10 + rdlen
+                if "_spotify-connect._tcp" not in name:
+                    continue
+                if rtype == 33:  # SRV
+                    found["instance"], found["port"] = name, int.from_bytes(rdata[4:6], "big")
+                elif rtype == 16:  # TXT
+                    txt, k = {}, 0
+                    while k < len(rdata):
+                        n = rdata[k]
+                        kv = rdata[k + 1:k + 1 + n].decode(errors="replace")
+                        k += 1 + n
+                        if "=" in kv:
+                            a, b = kv.split("=", 1)
+                            txt[a] = b
+                    found["txt"] = txt
+        except (IndexError, ValueError):
+            continue
+    return found if "port" in found else None
+
+
+def forward(q, bind, host_port, guest_port):
+    r = q.cmd("human-monitor-command", **{"command-line": f"hostfwd_add net0 tcp:{bind}:{host_port}-:{guest_port}"})
+    return "error" not in r and not r.get("return")
+
+
+def free_port(bind):
+    with socket.socket() as s:
+        s.bind((bind, 0))
+        return s.getsockname()[1]
+
+
+@contextmanager
+def spotify_advertisement(q, lan, service):
+    from zeroconf import IPVersion, ServiceInfo, Zeroconf
+
+    host_port = free_port(lan)
+    check(forward(q, lan, host_port, service["port"]),
+          f"Connect port forwarded from {lan}:{host_port} to guest port {service['port']}")
+    info = ServiceInfo("_spotify-connect._tcp.local.", service["instance"] + ".",
+                       addresses=[socket.inet_aton(lan)], port=host_port,
+                       properties=service["txt"], server="encore-qemu.local.")
+    with Zeroconf(interfaces=[lan], ip_version=IPVersion.V4Only) as mdns:
+        mdns.register_service(info)
+        print(f"     Spotify Connect advertised on Wi-Fi at {lan}:{host_port}", flush=True)
+        yield
+
+
+def control(q, seconds):
+    """Leave the box up `seconds`, taking commands from OUT/ctl (a FIFO):
+    `key <qcode>...`, `shot <name>`, `stop`."""
+    fifo = os.path.join(OUT, "ctl")
+    if os.path.exists(fifo):
+        os.remove(fifo)
+    os.mkfifo(fifo)
+    print(f"     the box stays up {seconds} s; commands to {fifo} (key <qcode>..., shot <name>, stop)", flush=True)
+    fd = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
+    keep = os.open(fifo, os.O_WRONLY)  # never EOF while nobody writes
+    until, buf = time.time() + seconds, b""
+    try:
+        while time.time() < until:
+            try:
+                chunk = os.read(fd, 4096)
+            except BlockingIOError:
+                chunk = b""
+            buf += chunk
+            while b"\n" in buf:
+                line, buf = buf.split(b"\n", 1)
+                words = line.decode().split()
+                if not words:
+                    continue
+                if words[0] == "key":
+                    q.key(*words[1:])
+                elif words[0] == "shot" and len(words) > 1:
+                    print(f"     shot {q.shot(words[1])}", flush=True)
+                elif words[0] == "stop":
+                    return
+            if not chunk:
+                time.sleep(0.1)
+    finally:
+        os.close(fd)
+        os.close(keep)
+        os.remove(fifo)
+
+
+def encore(q, key):
+    """Open Encore and submit a test key or wait for a key from the user."""
+    bind = "127.0.0.1"
+    at = mark()
+    q.key("home", *["left"] * 5, *["right"] * 4, "ret")  # Files, Discs, Settings, App Store, [Encore]
+    check(wait_for(f"apps: {ENCORE_ID} drew its first frame", 15, at), "Encore started as its own process and drew")
+    url = None
+    for _ in range(20):
+        time.sleep(1)
+        png = q.shot("20-encore-setup")
+        r = subprocess.run(["zbarimg", "-q", "--raw", png], capture_output=True, text=True)
+        url = r.stdout.strip() or None
+        if url:
+            break
+    m = re.fullmatch(r"http://(10\.0\.2\.15):(\d+)/([0-9a-f]{24})", url or "")
+    check(m is not None, f"Encore: its QR code holds the setup page's address on the LAN ({url})")
+    if not m:
+        return None
+    port, token = int(m.group(2)), m.group(3)
+    host_port = free_port(bind)
+    check(forward(q, bind, host_port, port), f"port forward {bind}:{host_port} -> setup page")
+    page = f"http://{bind}:{host_port}/{token}"
+    print(f"     Encore's setup page: {page}", flush=True)
+    try:
+        body = urllib.request.urlopen(page, timeout=10).read().decode()
+        check('name="key"' in body or "name=key" in body, "Encore: the setup page answers with its form")
+    except OSError as e:
+        check(False, f"Encore: the setup page answers ({e})")
+    at = mark()
+    if key is not None:
+        data = urllib.parse.urlencode({"key": key}).encode()
+        try:
+            body = urllib.request.urlopen(page, data=data, timeout=10).read().decode()
+            check("look like a key" not in body, "Encore: the key sent from the page is taken")
+        except OSError as e:
+            check(False, f"Encore: the key sent from the page ({e})")
+    else:
+        with open(os.path.join(OUT, "setup-url"), "w") as f:
+            f.write(page + "\n")
+        print(f"     waiting up to 30 min for a key pasted on {page}", flush=True)
+    saved = wait_for("encore: a new key was saved", 10 if key is not None else 1800, at)
+    check(saved, "Encore: the key saved")
+    if key is not None:
+        check(key not in serial_text(), "Encore: the key never appears in any log")
+    q.cmd("human-monitor-command", **{"command-line": f"hostfwd_remove net0 tcp:{bind}:{host_port}"})
+    return at if saved else None
+
+
+def encore_start(q, at, lan):
+    if not lan:
+        encore_download(q, at)
+        return None
+
+    # Capture only after the setup POST has finished. Remove the capture
+    # before advertising the device for a phone to connect.
+    with tempfile.TemporaryDirectory(prefix="tvos-encore-mdns-") as temp:
+        pcap = os.path.join(temp, "net.pcap")
+        r = q.cmd("object-add", **{"qom-type": "filter-dump", "id": "encore-mdns", "netdev": "net0", "file": pcap})
+        check("error" not in r, "QEMU started capturing the guest's mDNS packets")
+        if "error" in r:
+            return None
+        service = None
+        try:
+            encore_download(q, at)
+            end = time.monotonic() + 30
+            while time.monotonic() < end:
+                service = connect_service(pcap)
+                if service:
+                    break
+                time.sleep(0.5)
+        finally:
+            q.cmd("object-del", id="encore-mdns")
+    check(service is not None, f"Soloist announces Spotify Connect over mDNS ({service})")
+    return service
+
+
+def encore_download(q, at):
+    time.sleep(2)
+    q.shot("21-encore-downloading")
+    check(wait_re(r"encore: a new Soloist is in place|encore: Soloist is up to date", 180, at),
+          "Encore: Soloist downloaded from Spotify's CDN")
+    time.sleep(5)
+    q.shot("22-encore-after-key")
+
+
 HOST = os.path.join(IMAGES, "..", "host", "sbin")
 # Factory settings every run, on a data disk of our own: the image's
 # data.ext4 is the one `just run-qemu` uses.
 DATA = os.path.join(OUT, "data.ext4")
-with open(DATA, "wb") as f:
-    f.truncate(64 * 1024 * 1024)
-subprocess.run([os.path.join(HOST, "mkfs.ext4"), "-F", "-q", "-L", "data", DATA], check=True)
+ENCORE = os.environ.get("ENCORE")
+make_data(ENCORE)
 
 if os.path.exists(QMP):
     os.remove(QMP)
@@ -301,6 +557,44 @@ try:
     check(wait_for("eth0: 10.0.2.15", 20), "netd configured eth0 over DHCP")
     time.sleep(1)
     q.shot("02-home")
+
+    if ENCORE:
+        key = os.environ.get("ENCORE_KEY", "smoke-test-made-up-key-0123456789") or None
+        lan = os.environ.get("ENCORE_LAN")
+        at = encore(q, key)
+        service = encore_start(q, at, lan) if at is not None else None
+        if at is not None:
+            check(wait_for("encore: GetState", 10, at), "Encore: talks to Soloist over its WebSocket")
+        if os.environ.get("ENCORE_ONLY"):
+            wait = int(os.environ.get("ENCORE_WAIT", "0"))
+            if wait and service:
+                with spotify_advertisement(q, lan, service):
+                    control(q, wait)
+            elif wait and not lan:
+                control(q, wait)
+            q.key("home")
+            q.key("compose")
+            q.key("down")
+            q.shot("23-encore-quick-power-off")
+            q.key("ret")
+            try:
+                qemu.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                qemu.kill()
+                qemu.wait()
+                check(False, "box powered off cleanly")
+            log = debugfs_cat(f"/app-data/{ENCORE_ID}/soloist.log")
+            with open(os.path.join(OUT, "soloist.log"), "w") as f:
+                f.write(log)
+            check(re.search(r"api: websocket server listening on 127\.0\.0\.1:\d+", log) is not None,
+                  "Soloist: started, its WebSocket on a free port of 127.0.0.1")
+            if os.environ.get("ENCORE_PLAYED"):
+                # Played from a phone during ENCORE_WAIT: the sound went
+                # through Encore's libpulse.so.0 into an audio stream.
+                check(re.search(r"(?i)sample format:", log) is not None, "Soloist: its log shows the sample format")
+                check(wait_re(r"audio: a stream for app run \d+, \d+ Hz, \d+ channels", 0), "the shell opened an audio stream for Encore")
+            print(f"\n{len(failures)} failure(s); screenshots, serial.log and soloist.log in {OUT}")
+            sys.exit(1 if failures else 0)
 
     q.key("right", "right")
     q.shot("03-home-apps-focus")
@@ -793,6 +1087,7 @@ try:
 finally:
     if qemu.poll() is None:
         qemu.kill()
+        qemu.wait()
 
 # The setting must be on the data partition after a clean power off.
 r = subprocess.run([os.path.join(HOST, "debugfs"), "-R", "cat /settings.toml", DATA],
