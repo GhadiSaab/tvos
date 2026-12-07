@@ -35,13 +35,19 @@ TXtIx0rJiYfQvIvKpNrubBpAe97uEcEBHhA8tNIUWWms0vGdJmCa67/vsA==
 id = "dev.ghadisaab.encore"
 source = "github:GhadiSaab/tvos-encore"
 name = "Encore"
-summary = "Play Spotify on the TV from your phone"
-description = "Turns the TV into a Spotify Connect speaker with Spotify's own Soloist player: choose the TV in the Spotify app on your phone and the music plays here, with the cover, the progress and the queue on screen. Set up once with a key from your Spotify account, typed on your phone. Music stops when you leave the app."
-color = "#D9480F"
+summary = "Spotify on the TV, made for the remote"
+description = "Your Spotify music on the TV: Home shelves, search, your library, albums, artists, playlists and podcasts, Now Playing and Up Next, all with the remote. Or pick the TV in Spotify on your phone like any speaker. The sound is Spotify's own Soloist player through TV OS's audio. Set up once by scanning a code with your phone, on any network. Music stops when you leave the app."
+color = "#1DB954"
 mono = "En"
 icon = "https://raw.githubusercontent.com/GhadiSaab/tvos-encore/main/encore-tile.png"
 screenshots = [
+    "https://raw.githubusercontent.com/GhadiSaab/tvos-encore/main/docs/screenshots/home.png",
     "https://raw.githubusercontent.com/GhadiSaab/tvos-encore/main/docs/screenshots/playing.png",
+    "https://raw.githubusercontent.com/GhadiSaab/tvos-encore/main/docs/screenshots/album.png",
+    "https://raw.githubusercontent.com/GhadiSaab/tvos-encore/main/docs/screenshots/search.png",
+    "https://raw.githubusercontent.com/GhadiSaab/tvos-encore/main/docs/screenshots/artist.png",
+    "https://raw.githubusercontent.com/GhadiSaab/tvos-encore/main/docs/screenshots/library.png",
+    "https://raw.githubusercontent.com/GhadiSaab/tvos-encore/main/docs/screenshots/queue.png",
     "https://raw.githubusercontent.com/GhadiSaab/tvos-encore/main/docs/screenshots/setup.png",
 ]
 categories = ["music"]
