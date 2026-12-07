@@ -11,6 +11,16 @@ if [[ ! -x "$launcher" ]]; then
     echo "TV OS QEMU image is missing. Build it with: just image qemu" >&2
     exit 1
 fi
+
+if ! command -v qemu-system-x86_64 >/dev/null || ! python3 -c 'import zeroconf' 2>/dev/null; then
+    if [[ -e /etc/NIXOS && -z "${ENCORE_NIX_SHELL:-}" ]] && command -v nix-shell >/dev/null; then
+        export ENCORE_NIX_SHELL=1
+        exec nix-shell -p qemu_kvm 'python3.withPackages (p: [p.zeroconf])' --run 'exec bash ./test-spotify.sh'
+    fi
+    echo "Install qemu-system-x86_64 with GTK and Python 3 with zeroconf, then run bash test-spotify.sh." >&2
+    exit 1
+fi
+
 if [[ ! -f "$data_disk" ]]; then
     if [[ -n "$package" && ! -f "$package" ]]; then
         echo "Encore package is missing: $package" >&2
