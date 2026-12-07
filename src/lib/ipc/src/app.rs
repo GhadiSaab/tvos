@@ -65,6 +65,49 @@ pub enum AppRequest {
     TextInput(TextRequest),
     /// The system API: allowed to system apps only (decision 0022).
     System(SystemRequest),
+    /// Sound the app makes itself, played by the system player while the
+    /// app stays on screen (decision 0034). Only when `Welcome::features`
+    /// has [`FEATURE_AUDIO_STREAM`].
+    Audio(AudioRequest),
+}
+
+/// `Welcome::features`: the shell plays an app's own sound
+/// ([`AppRequest::Audio`]).
+pub const FEATURE_AUDIO_STREAM: &str = "audio-stream";
+
+/// An app's audio stream (decision 0034). Tagged `call`: it travels inside
+/// an `AppRequest`, whose tag is `type`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "call", rename_all = "kebab-case")]
+pub enum AudioRequest {
+    /// Open a stream: answered by `AudioEvent::Started` with the pipe to
+    /// write it into (a WAV header, then interleaved signed 16-bit
+    /// little-endian samples at `rate` and `channels`), or `Ended` with
+    /// why not. A stream already open ends first. For the app on screen
+    /// only; anything else that plays ends it.
+    Start {
+        rate: u32,
+        channels: u16,
+    },
+    /// Hold what is queued and stay silent; `Resume` goes on from there.
+    Pause,
+    Resume,
+    /// End the stream (closing the pipe does too).
+    Stop,
+}
+
+/// What happens to an app's audio stream.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "news", rename_all = "kebab-case")]
+pub enum AudioEvent {
+    /// The stream is open: write it into the pipe at `path`.
+    Started { path: String },
+    /// It ended: the app stopped it or closed the pipe, something else
+    /// plays, or it couldn't be played (`error`, in words for the viewer).
+    Ended {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
 }
 
 /// A rectangle of the surface, in pixels.
@@ -368,6 +411,8 @@ pub enum AppEvent {
     Stop,
     /// The system API's events (system apps only).
     System(SystemEvent),
+    /// The app's audio stream.
+    Audio(AudioEvent),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -390,6 +435,10 @@ pub struct Welcome {
     #[serde(default)]
     pub cache_dir: String,
     pub preferences: Preferences,
+    /// What this shell offers beyond the protocol's first version
+    /// ([`FEATURE_AUDIO_STREAM`]). Empty from an older shell.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub features: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -646,6 +695,12 @@ mod tests {
                 ],
                 ..Default::default()
             }),
+            AppRequest::Audio(AudioRequest::Start {
+                rate: 44_100,
+                channels: 2,
+            }),
+            AppRequest::Audio(AudioRequest::Pause),
+            AppRequest::Audio(AudioRequest::Stop),
             AppRequest::TextInput(TextRequest {
                 id: 4,
                 title: "Server address".into(),
@@ -692,6 +747,12 @@ mod tests {
                 duration_ms: 2,
                 paused: true,
             }),
+            AppEvent::Audio(AudioEvent::Started {
+                path: "/run/tvos/audio-3.wav".into(),
+            }),
+            AppEvent::Audio(AudioEvent::Ended {
+                error: Some("No sound".into()),
+            }),
         ];
         for e in events {
             let line = serde_json::to_string(&e).unwrap();
@@ -718,6 +779,25 @@ mod tests {
         assert!(serde_json::to_string(&a)
             .unwrap()
             .contains(r#""layout":"address""#));
+    }
+
+    #[test]
+    fn a_welcome_from_an_older_shell_offers_nothing_more() {
+        let w: Welcome = serde_json::from_str(
+            r#"{"protocol":1,"app_id":"a","width":1920,"height":1080,"scale":1.0,
+               "surface_bytes":0,"data_dir":"/d","preferences":{"reduce_motion":false}}"#,
+        )
+        .unwrap();
+        assert!(w.features.is_empty());
+        let line = serde_json::to_string(&AppRequest::Audio(AudioRequest::Start {
+            rate: 44_100,
+            channels: 2,
+        }))
+        .unwrap();
+        assert_eq!(
+            line,
+            r#"{"type":"audio","call":"start","rate":44100,"channels":2}"#
+        );
     }
 
     #[test]
