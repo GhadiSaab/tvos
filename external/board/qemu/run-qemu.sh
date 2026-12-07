@@ -13,10 +13,27 @@
 #
 # DISC=path.iso boots with a USB DVD/Blu-ray drive holding that disc
 # (tools/make-test-disc.py makes a Blu-ray).
+#
+# ENCORE_LAN=host-ipv4 forwards Encore's setup page from the host LAN.
+# ENCORE_SETUP_PORT selects the port on both sides (default 8765).
 set -eu
 DIR="$(cd "$(dirname "$0")" && pwd)"
 MODE="${1:-window}"
 QMP="${QMP_SOCKET:-$DIR/qmp.sock}"
+ENCORE_SETUP=off
+NET="user,id=net0"
+if [ -n "${ENCORE_LAN:-}" ]; then
+    port="${ENCORE_SETUP_PORT:-8765}"
+    case "$ENCORE_LAN" in
+        *[!0-9.]*|0.0.0.0|127.*) echo "ENCORE_LAN must be the host's LAN IPv4 address" >&2; exit 1 ;;
+    esac
+    if ! { [ "$port" -ge 1 ] && [ "$port" -le 65535 ]; } 2>/dev/null; then
+        echo "ENCORE_SETUP_PORT must be between 1 and 65535" >&2
+        exit 1
+    fi
+    ENCORE_SETUP="$ENCORE_LAN:$port"
+    NET="$NET,hostfwd=tcp:$ENCORE_SETUP-:$port"
+fi
 
 case "$MODE" in
     headless) DISPLAY_OPTS="-display none" ;;
@@ -37,14 +54,22 @@ fi
 ACCEL="-accel tcg"
 [ -w /dev/kvm ] && ACCEL="-accel kvm -cpu host"
 
+set --
+if [ -n "${ENCORE_MDNS_SOCKET:-}" ]; then
+    # RX is traffic entering the user network backend from the guest.
+    set -- -chardev "socket,id=encore_mirror,path=$ENCORE_MDNS_SOCKET" \
+        -object "filter-mirror,id=encore_mirror,netdev=net0,queue=rx,outdev=encore_mirror"
+fi
+
 exec qemu-system-x86_64 \
     -machine q35 $ACCEL -smp 2 -m 1024 \
     -kernel "$DIR/bzImage" \
-    -append "root=/dev/vda ro rootfstype=squashfs console=ttyS0 quiet loglevel=3 init=/sbin/init tvos.console=all drm.edid_firmware=Virtual-1:edid/tvos-tv.bin" \
+    -append "root=/dev/vda ro rootfstype=squashfs console=ttyS0 quiet loglevel=3 init=/sbin/init tvos.console=all drm.edid_firmware=Virtual-1:edid/tvos-tv.bin tvos.encore-setup=$ENCORE_SETUP" \
     -drive file="$DIR/rootfs.squashfs",if=virtio,format=raw,readonly=on \
     -drive file="${DATA_DISK:-$DIR/data.ext4}",if=virtio,format=raw \
     -vga none -device virtio-gpu-pci,xres=1920,yres=1080,edid=on \
-    -netdev user,id=net0 -device virtio-net-pci,netdev=net0 \
+    -netdev "$NET" -device virtio-net-pci,netdev=net0 \
+    "$@" \
     -device qemu-xhci \
     -audiodev none,id=snd0 \
     -device ich9-intel-hda -device hda-output,audiodev=snd0 \

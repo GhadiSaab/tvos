@@ -5,4 +5,4 @@
 # Each is `owner/repo` (tvos-repo.toml at the root of its default branch),
 # `owner/repo@ref`, or an https URL.
 
-repositories = ["RichardDorian/tvos"]
+repositories = ["RichardDorian/tvos", "GhadiSaab/tvos-encore"]

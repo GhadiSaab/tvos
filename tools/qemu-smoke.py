@@ -42,19 +42,19 @@ internet), then set up through the UI, its first film played, stopped
 and resumed.
 `search` (a word in lower case) must find exactly one title, a film other
 than the first: it is searched for and played from the results.
-With ENCORE=path/to/tvos-encore-*.tar.gz (its tools/package.sh, built for
-the box's glibc), Encore is put in /data/apps before the boot and checked:
-it starts and shows its setup page's QR code, the page answers from the
-host (a QEMU port forward), a key is sent from it (ENCORE_KEY, else a
+With ENCORE_STORE=1, install Encore from the App Store. Alternatively,
+ENCORE=path/to/tvos-encore-*.tar.gz puts a local package in /data/apps
+before boot. In both cases Encore shows a QR code with the forwarded LAN
+URL, the page answers at that URL, and a key is sent (ENCORE_KEY, else a
 made-up one), Soloist is downloaded from Spotify's CDN (the VM needs the
 internet) and starts with Encore's libpulse.so.0. ENCORE_ONLY=1 stops
 there (no other check). ENCORE_WAIT=seconds then leaves the box running
 that long, driven by commands written to <out-dir>/ctl, for signing in by
 hand. ENCORE_KEY="" waits for a key pasted on the setup page instead.
-ENCORE_LAN=<this PC's IPv4 address on the home network> forwards Soloist's
-Spotify Connect port and advertises it through Python's zeroconf package.
-Open the forwarded setup URL from this PC, then pick the TV in Spotify
-on a phone on that network. ENCORE_PLAYED=1 checks that the shell opened
+ENCORE_LAN=<this PC's IPv4 address on the home network> also forwards
+Soloist's Spotify Connect port and advertises it through Python's zeroconf
+package. Scan the QR from a phone on that network, then pick the TV in
+Spotify. ENCORE_PLAYED=1 checks that the shell opened
 an audio stream during the manual playback test.
 The box boots on a fresh data disk in the output directory (the image's
 own data.ext4, which `just run-qemu` uses, is left alone). Screenshots of
@@ -75,6 +75,8 @@ import tempfile
 import time
 import urllib.parse
 import urllib.request
+
+from qemu_spotify import spotify_records
 
 IMAGES, OUT = sys.argv[1], sys.argv[2]
 os.makedirs(OUT, exist_ok=True)
@@ -165,25 +167,27 @@ def wait_re(pattern, timeout, since=0):
         time.sleep(0.2)
 
 
-def install_jellyfin(q):
-    """Install Jellyfin from the App Store: the official repository lists it,
-    its latest release is found, downloaded, checked, unpacked, on Home."""
+def install_store_app(q, app_id, name, card, shot):
+    """Find a published release and install it through the App Store."""
     at = mark()
-    q.key("home", *["left"] * 4, "right", "right", "ret")  # Files, Settings, [App Store]
+    q.key("home", *["left"] * 4, *["right"] * 3, "ret")  # Files, Discs, Settings, [App Store]
     check(wait_for("apps: tvos.store drew its first frame", 15, at), "App Store started as its own process and drew")
     check(wait_re(r"store: refreshing ", 10, at), "App Store: refreshing its repositories")
     time.sleep(3)
-    q.shot("08d-store")
-    q.key("ret")  # Jellyfin, the official repository's first app
-    check(wait_re(r"store: tvos\.jellyfin: latest release \S+", 30, at), "App Store: Jellyfin's latest release found")
+    q.shot(shot + "-store")
+    q.key(*["right"] * card, "ret")
+    if not wait_re(rf"store: {re.escape(app_id)}: latest release \S+", 30, at):
+        check(False, f"App Store: {name}'s latest release found")
+        return
+    check(True, f"App Store: {name}'s latest release found")
     time.sleep(0.5)
-    q.shot("08d2-store-jellyfin")
+    q.shot(shot + "-release")
     q.key("ret")  # Install
-    check(wait_for("store: Install dev.dimmarr.jellyfin", 5, at), "App Store: installing Jellyfin")
-    check(wait_for("store: Install dev.dimmarr.jellyfin: done", 180, at), "App Store: Jellyfin downloaded, checked and unpacked")
-    check(wait_re(r"apps: \d+ \(.*tvos\.jellyfin", 10, at), "the shell read the apps again: Jellyfin is one")
+    check(wait_for(f"store: Install {app_id}", 5, at), f"App Store: installing {name}")
+    check(wait_for(f"store: Install {app_id}: done", 180, at), f"App Store: {name} downloaded, checked and unpacked")
+    check(wait_re(rf"apps: \d+ \(.*{re.escape(app_id)}", 10, at), f"Home lists {name}")
     time.sleep(1)
-    q.shot("08e-store-installed")
+    q.shot(shot + "-installed")
     q.key("esc", "esc")
 
 
@@ -297,10 +301,10 @@ def jellyfin(q, address, user, password, search=None):
 ENCORE_ID = "dev.ghadisaab.encore"
 
 
-def make_data(package):
+def make_data(package, encore_test):
     with open(DATA, "wb", opener=lambda path, flags: os.open(path, flags, 0o600)) as f:
         # Allow room for Soloist's binary and its playback cache.
-        f.truncate((512 if package else 64) * 1024 * 1024)
+        f.truncate((512 if encore_test else 64) * 1024 * 1024)
     with tempfile.TemporaryDirectory(prefix="tvos-smoke-data-") as root:
         populate = []
         if package:
@@ -319,65 +323,25 @@ def debugfs_cat(path):
     return r.stdout
 
 
-def dns_name(msg, i):
-    """A DNS name at `i` (compression followed); the name, where it ends."""
-    labels, end = [], None
-    for _ in range(64):
-        n = msg[i]
-        if n & 0xC0 == 0xC0:
-            end = end or i + 2
-            i = ((n & 0x3F) << 8) | msg[i + 1]
-            continue
-        if n == 0:
-            return ".".join(labels), end or i + 1
-        labels.append(msg[i + 1:i + 1 + n].decode(errors="replace"))
-        i += 1 + n
-    raise ValueError("a DNS name that never ends")
-
-
 def connect_service(pcap):
-    """Soloist's Spotify Connect service, from the VM's mDNS packets in a
-    QEMU filter-dump: {instance, port, txt}, or None."""
+    """Soloist's Spotify Connect service from QEMU's temporary packet capture."""
     try:
-        data = open(pcap, "rb").read()
+        with open(pcap, "rb") as capture:
+            data = capture.read()
     except OSError:
         return None
-    found, i = {}, 24
-    while i + 16 <= len(data):
-        caplen = int.from_bytes(data[i + 8:i + 12], "little")
-        frame, i = data[i + 16:i + 16 + caplen], i + 16 + caplen
-        if len(frame) < 42 or frame[12:14] != b"\x08\x00" or frame[23] != 17:
-            continue
-        ip = 14 + (frame[14] & 0x0F) * 4
-        if int.from_bytes(frame[ip:ip + 2], "big") != 5353:
-            continue
-        msg = frame[ip + 8:]
-        try:
-            counts = [int.from_bytes(msg[4 + 2 * k:6 + 2 * k], "big") for k in range(4)]
-            j = 12
-            for _ in range(counts[0]):
-                j = dns_name(msg, j)[1] + 4
-            for _ in range(sum(counts[1:])):
-                name, j = dns_name(msg, j)
-                rtype, rdlen = int.from_bytes(msg[j:j + 2], "big"), int.from_bytes(msg[j + 8:j + 10], "big")
-                rdata, j = msg[j + 10:j + 10 + rdlen], j + 10 + rdlen
-                if "_spotify-connect._tcp" not in name:
-                    continue
-                if rtype == 33:  # SRV
-                    found["instance"], found["port"] = name, int.from_bytes(rdata[4:6], "big")
-                elif rtype == 16:  # TXT
-                    txt, k = {}, 0
-                    while k < len(rdata):
-                        n = rdata[k]
-                        kv = rdata[k + 1:k + 1 + n].decode(errors="replace")
-                        k += 1 + n
-                        if "=" in kv:
-                            a, b = kv.split("=", 1)
-                            txt[a] = b
-                    found["txt"] = txt
-        except (IndexError, ValueError):
-            continue
-    return found if "port" in found else None
+    services, offset = {}, 24
+    while offset + 16 <= len(data):
+        size = int.from_bytes(data[offset + 8:offset + 12], "little")
+        start = offset + 16
+        offset = start + size
+        for instance, ttl, field, value in spotify_records(data[start:offset]):
+            if ttl:
+                service = services.setdefault(instance, {"instance": instance})
+                service[field] = value
+                if service.get("port") and service.get("txt", {}).get(b"CPath"):
+                    return service
+    return None
 
 
 def forward(q, bind, host_port, guest_port):
@@ -398,7 +362,7 @@ def spotify_advertisement(q, lan, service):
     host_port = free_port(lan)
     check(forward(q, lan, host_port, service["port"]),
           f"Connect port forwarded from {lan}:{host_port} to guest port {service['port']}")
-    info = ServiceInfo("_spotify-connect._tcp.local.", service["instance"] + ".",
+    info = ServiceInfo("_spotify-connect._tcp.local.", service["instance"],
                        addresses=[socket.inet_aton(lan)], port=host_port,
                        properties=service["txt"], server="encore-qemu.local.")
     with Zeroconf(interfaces=[lan], ip_version=IPVersion.V4Only) as mdns:
@@ -444,9 +408,8 @@ def control(q, seconds):
         os.remove(fifo)
 
 
-def encore(q, key):
+def encore(q, key, bind, port):
     """Open Encore and submit a test key or wait for a key from the user."""
-    bind = "127.0.0.1"
     at = mark()
     q.key("home", *["left"] * 5, *["right"] * 4, "ret")  # Files, Discs, Settings, App Store, [Encore]
     check(wait_for(f"apps: {ENCORE_ID} drew its first frame", 15, at), "Encore started as its own process and drew")
@@ -458,14 +421,11 @@ def encore(q, key):
         url = r.stdout.strip() or None
         if url:
             break
-    m = re.fullmatch(r"http://(10\.0\.2\.15):(\d+)/([0-9a-f]{24})", url or "")
+    m = re.fullmatch(rf"http://{re.escape(bind)}:{port}/[0-9a-f]{{24}}", url or "")
     check(m is not None, f"Encore: its QR code holds the setup page's address on the LAN ({url})")
     if not m:
         return None
-    port, token = int(m.group(2)), m.group(3)
-    host_port = free_port(bind)
-    check(forward(q, bind, host_port, port), f"port forward {bind}:{host_port} -> setup page")
-    page = f"http://{bind}:{host_port}/{token}"
+    page = m.group()
     print(f"     Encore's setup page: {page}", flush=True)
     try:
         body = urllib.request.urlopen(page, timeout=10).read().decode()
@@ -488,7 +448,7 @@ def encore(q, key):
     check(saved, "Encore: the key saved")
     if key is not None:
         check(key not in serial_text(), "Encore: the key never appears in any log")
-    q.cmd("human-monitor-command", **{"command-line": f"hostfwd_remove net0 tcp:{bind}:{host_port}"})
+    q.cmd("human-monitor-command", **{"command-line": f"hostfwd_remove net0 tcp:{bind}:{port}"})
     return at if saved else None
 
 
@@ -534,11 +494,24 @@ HOST = os.path.join(IMAGES, "..", "host", "sbin")
 # data.ext4 is the one `just run-qemu` uses.
 DATA = os.path.join(OUT, "data.ext4")
 ENCORE = os.environ.get("ENCORE")
-make_data(ENCORE)
+ENCORE_STORE = os.environ.get("ENCORE_STORE") == "1"
+if ENCORE and ENCORE_STORE:
+    sys.exit("Use either ENCORE or ENCORE_STORE.")
+encore_test = bool(ENCORE or ENCORE_STORE)
+make_data(ENCORE, encore_test)
 
 if os.path.exists(QMP):
     os.remove(QMP)
 env = dict(os.environ, QMP_SOCKET=QMP, DATA_DISK=DATA)
+lan = os.environ.get("ENCORE_LAN")
+if encore_test:
+    bind = lan
+    if not bind:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as route:
+            route.connect(("192.0.2.1", 9))
+            bind = route.getsockname()[0]
+    port = int(os.environ.get("ENCORE_SETUP_PORT") or free_port(bind))
+    env.update(ENCORE_LAN=bind, ENCORE_SETUP_PORT=str(port))
 start = time.time()
 qemu = subprocess.Popen(
     [os.path.join(IMAGES, "run-qemu.sh"), "headless"],
@@ -558,10 +531,11 @@ try:
     time.sleep(1)
     q.shot("02-home")
 
-    if ENCORE:
+    if encore_test:
+        if ENCORE_STORE:
+            install_store_app(q, ENCORE_ID, "Encore", 1, "19-encore")
         key = os.environ.get("ENCORE_KEY", "smoke-test-made-up-key-0123456789") or None
-        lan = os.environ.get("ENCORE_LAN")
-        at = encore(q, key)
+        at = encore(q, key, bind, port)
         service = encore_start(q, at, lan) if at is not None else None
         if at is not None:
             check(wait_for("encore: GetState", 10, at), "Encore: talks to Soloist over its WebSocket")
@@ -705,7 +679,7 @@ try:
     q.key("esc", "esc")
 
     if os.environ.get("JELLYFIN"):
-        install_jellyfin(q)
+        install_store_app(q, "dev.dimmarr.jellyfin", "Jellyfin", 0, "08d-jellyfin")
         jellyfin(q, *os.environ["JELLYFIN"].split())
     else:
         print("SKIP Jellyfin: set JELLYFIN=\"address user password [search]\"", flush=True)

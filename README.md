@@ -51,6 +51,24 @@ has no GPU decoding and its sound is not played, so judge playback on a real
 PC. Release images don't include the artwork shown above: Home has a plain
 background.
 
+### Try Spotify Connect in QEMU
+
+Build the QEMU image with `just image qemu`, then install Python's
+`zeroconf` package and run `./test-spotify.sh`. On the test host with Nix,
+the needed tools can be supplied with
+`nix-shell -p qemu_kvm 'python3.withPackages (p: [p.zeroconf])' --run ./test-spotify.sh`.
+
+Open **App Store**, install **Encore**, then open it from Home. Scan its
+QR from a phone on the same LAN and paste the Soloist key on that page.
+After Soloist starts, the launcher advertises the VM on the LAN. Select
+`tvos` from Spotify's device picker. On a host with multiple network
+interfaces, set `ENCORE_LAN` to the host IPv4 address on the phone's LAN
+before launching. The test disk is saved at `output/qemu/encore-data.ext4`.
+
+`ENCORE_STORE=1 ENCORE_ONLY=1 just smoke` uses a fresh disk to test the
+Store download, installation and setup page with a test key. It also
+requires `zbarimg`.
+
 ## Install it on a PC
 
 | Board | Hardware | Video decoding |
