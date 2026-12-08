@@ -20,6 +20,13 @@
 # QEMU_AUDIO=driver picks the host audio backend (qemu-system-x86_64
 # -audiodev help lists them): pipewire in a window, none when headless.
 # Use pa on a PulseAudio host, or none to keep the window silent.
+#
+# LAN=auto shows the VM's Spotify Connect speaker to phones on the host's
+# LAN, as a real box's is (qemu-lan.py; needs Python's zeroconf). It is on
+# in a window when zeroconf is there; LAN=on asks for it headless too, and
+# LAN=off turns it off. LAN_ADDRESS picks the host's address (default: the
+# one its default route uses), LAN_SERVICES the mDNS types relayed (default
+# _spotify-connect._tcp, comma-separated).
 set -eu
 DIR="$(cd "$(dirname "$0")" && pwd)"
 MODE="${1:-window}"
@@ -41,6 +48,29 @@ if [ -n "${DISC:-}" ]; then
     DISC_OPTS="-drive if=none,id=disc0,media=cdrom,readonly=on,format=raw,file=$DISC -device usb-storage,drive=disc0,removable=on"
 fi
 
+LAN_OPTS=""
+LAN_WANTED="${LAN:-auto}"
+[ "$LAN_WANTED" = auto ] && { [ "$MODE" = headless ] && LAN_WANTED=off || LAN_WANTED=on; }
+if [ "$LAN_WANTED" = on ]; then
+    if command -v python3 >/dev/null && python3 -c 'import zeroconf' 2>/dev/null; then
+        LAN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/tvos-lan.XXXXXX")"
+        MIRROR="$LAN_DIR/mirror.sock"
+        python3 "$DIR/qemu-lan.py" --mirror "$MIRROR" --qmp "$QMP" </dev/null &
+        # QEMU connects to the mirror: it must be listening first.
+        i=0
+        while [ ! -S "$MIRROR" ] && [ $i -lt 30 ] && kill -0 $! 2>/dev/null; do
+            sleep 0.1
+            i=$((i + 1))
+        done
+        if [ -S "$MIRROR" ]; then
+            # rx: the frames entering the user network from the guest.
+            LAN_OPTS="-chardev socket,id=lan,path=$MIRROR -object filter-mirror,id=lan,netdev=net0,queue=rx,outdev=lan"
+        fi
+    else
+        echo "run-qemu.sh: phones on the LAN won't see the VM's Spotify Connect speaker without Python's zeroconf (LAN=off hides this)" >&2
+    fi
+fi
+
 ACCEL="-accel tcg"
 [ -w /dev/kvm ] && ACCEL="-accel kvm -cpu host"
 
@@ -53,6 +83,7 @@ exec qemu-system-x86_64 \
     -drive file="${DATA_DISK:-$DIR/data.ext4}",if=virtio,format=raw \
     -vga none -device virtio-gpu-pci,xres=1920,yres=1080,edid=on \
     -netdev user,id=net0 -device virtio-net-pci,netdev=net0 \
+    $LAN_OPTS \
     -device qemu-xhci \
     -audiodev "$AUDIO_DRV",id=snd0 \
     -device ich9-intel-hda -device hda-output,audiodev=snd0 \

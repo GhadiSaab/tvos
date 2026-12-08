@@ -11,3 +11,4 @@ if [ ! -f "$BINARIES_DIR/data.ext4" ]; then
 fi
 
 install -m 0755 "$BR2_EXTERNAL_TVOS_PATH/board/qemu/run-qemu.sh" "$BINARIES_DIR/run-qemu.sh"
+install -m 0755 "$BR2_EXTERNAL_TVOS_PATH/board/qemu/qemu-lan.py" "$BINARIES_DIR/qemu-lan.py"

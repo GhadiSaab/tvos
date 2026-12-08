@@ -229,11 +229,11 @@ jobs:
           mkdir -p dist
           if [ "$board" = qemu ]; then
             # The simulated TV's EDID and the firmware are built into the
-            # kernel: these four files are the whole box.
+            # kernel: these files are the whole box.
             name="tvos-$tag-qemu.tar.zst"
             tar -C "$images" --zstd -cf "dist/$name" \
               --transform "s|^|tvos-$tag-qemu/|" \
-              bzImage rootfs.squashfs data.ext4 run-qemu.sh
+              bzImage rootfs.squashfs data.ext4 run-qemu.sh qemu-lan.py
           else
             name="tvos-$tag-$board.img.xz"
             xz -T0 -9 -c "$images/disk.img" > "dist/$name"

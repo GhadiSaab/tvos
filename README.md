@@ -51,6 +51,12 @@ has no GPU decoding, so judge playback on a real PC. Its sound goes through
 PipeWire (`QEMU_AUDIO=pa ./run-qemu.sh` for PulseAudio). Release images
 don't include the artwork shown above: Home has a plain background.
 
+With Python's [zeroconf](https://pypi.org/project/zeroconf/) on the host
+(`pip install zeroconf`, or your distribution's `python3-zeroconf`), phones
+on your network see the VM's Spotify Connect speaker, as they would a real
+box's: an app like Encore can be picked in Spotify. `LAN=off ./run-qemu.sh`
+keeps the VM hidden.
+
 ## Install it on a PC
 
 | Board | Hardware | Video decoding |
