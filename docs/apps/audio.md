@@ -4,7 +4,7 @@ Only the system player makes sound on TV OS ([decision 0001](../decisions/0001-n
 it follows the output the viewer chose, Bluetooth, the volume of each
 device and its delay. An app that makes its own sound (a music service's
 player, a synthesiser) hands it to the player through an **audio stream**
-([decision 0035](../decisions/0035-encore.md)). Unlike `play`, the stream
+([decision 0041](../decisions/0041-encore.md)). Unlike `play`, the stream
 doesn't take the screen: the app stays on it and keeps drawing.
 
 ```rust

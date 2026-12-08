@@ -1,4 +1,4 @@
-# 0035: Encore, and sound an app makes itself
+# 0041: Encore, and sound an app makes itself
 
 **Decision.** Encore (`dev.ghadisaab.encore`,
 [GhadiSaab/tvos-encore](https://github.com/GhadiSaab/tvos-encore)) is an
@@ -70,5 +70,9 @@ certificates (`SSL_CERT_FILE`).
 - **Music after leaving the app.** Apps run only while on screen
   (decision 0022), so the music stops when Encore closes. A background
   audio app is a later decision.
+- **Sandboxed apps** (decision 0037) see only their own `/run`, not the
+  shell's run folder where the stream's pipe is made. Encore installs from
+  GitHub releases and isn't sandboxed; handing the pipe to a sandboxed app
+  (appd binding it, or passing its descriptor) is a later change.
 - Volume from the phone is Soloist's own (it scales the samples); the
   TV's volume stays the viewer's.

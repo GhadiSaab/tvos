@@ -1225,7 +1225,7 @@ mod tests {
         assert!(Pipeline::custom(bad, Arc::new(|| false)).is_err());
     }
 
-    /// An app's audio stream (decision 0035): a WAV header then samples,
+    /// An app's audio stream (decision 0041): a WAV header then samples,
     /// written into a pipe as the app makes them, read as a sound-only
     /// custom input with no length. It opens on the header and a little
     /// sound, plays what comes, and ends when the app closes the pipe.

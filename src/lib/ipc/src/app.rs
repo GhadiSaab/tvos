@@ -94,7 +94,7 @@ pub enum AppRequest {
         error: Option<String>,
     },
     /// Sound the app makes itself, played by the system player while the
-    /// app stays on screen (decision 0035). Only when `Welcome::features`
+    /// app stays on screen (decision 0041). Only when `Welcome::features`
     /// has [`FEATURE_AUDIO_STREAM`].
     Audio(AudioRequest),
 }
@@ -103,7 +103,7 @@ pub enum AppRequest {
 /// ([`AppRequest::Audio`]).
 pub const FEATURE_AUDIO_STREAM: &str = "audio-stream";
 
-/// An app's audio stream (decision 0035). Tagged `call`: it travels inside
+/// An app's audio stream (decision 0041). Tagged `call`: it travels inside
 /// an `AppRequest`, whose tag is `type`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "call", rename_all = "kebab-case")]

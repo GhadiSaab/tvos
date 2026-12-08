@@ -1,4 +1,4 @@
-//! An app's own sound (decision 0035, docs/apps/audio.md): the system
+//! An app's own sound (decision 0041, docs/apps/audio.md): the system
 //! player reads it from a pipe, without the player screen, while the app
 //! stays on screen.
 //!

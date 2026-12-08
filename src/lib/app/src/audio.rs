@@ -1,5 +1,5 @@
 //! An app's own sound, played by the system (docs/apps/audio.md, decision
-//! 0035).
+//! 0041).
 //!
 //! The app asks for a stream ([`crate::App::audio_start`]); the shell opens
 //! the system player on a pipe and says where it is

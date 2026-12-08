@@ -247,7 +247,7 @@ pub struct Shell {
     input_devices: Option<Vec<tvos_input::InputDevice>>,
 
     player: PlayerView,
-    /// An app's audio stream (decision 0035).
+    /// An app's audio stream (decision 0041).
     app_audio: Option<AudioStream>,
     revert_mode_at: Option<Instant>,
     mode_switched: bool,
