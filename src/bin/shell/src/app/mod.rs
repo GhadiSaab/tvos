@@ -271,6 +271,8 @@ pub struct Shell {
     toast: Option<(String, i32, Instant)>,
     /// The icon of the app that sent the toast shown, if an app did.
     toast_icon: Option<slint::Image>,
+    /// The name of the app that sent the toast shown, or "".
+    toast_from: String,
     /// Everything shown as a toast, newest first (this boot only).
     notifications: std::collections::VecDeque<Notification>,
     /// Bumped on every change to `notifications`; the list in the window is
@@ -430,6 +432,7 @@ impl Shell {
             bt_error_seq: 0,
             toast: None,
             toast_icon: None,
+            toast_from: String::new(),
             notifications: Default::default(),
             notifications_version: 0,
             notifications_shown: None,
@@ -600,6 +603,7 @@ impl Shell {
     fn flash_with(&mut self, text: String, tone: i32, icon: Option<slint::Image>) {
         self.toast = Some((text, tone, Instant::now() + Duration::from_secs(4)));
         self.toast_icon = icon;
+        self.toast_from.clear();
     }
 
     /// A toast app `id` sent (kept in the history if `history`), beside its
@@ -611,6 +615,13 @@ impl Shell {
         } else {
             self.flash_with(text, tone, icon)
         }
+        self.toast_from = self
+            .apps
+            .tiles
+            .iter()
+            .find(|(i, _)| i == id)
+            .map(|(_, e)| e.name.to_string())
+            .unwrap_or_default();
     }
 
     fn unread_notifications(&self) -> usize {
@@ -1659,6 +1670,7 @@ impl Shell {
                 ui.set_toast_tone(*tone);
                 ui.set_toast_has_icon(self.toast_icon.is_some());
                 ui.set_toast_icon(self.toast_icon.clone().unwrap_or_default());
+                ui.set_toast_from(self.toast_from.as_str().into());
                 ui.set_toast_visible(true);
             }
             None => ui.set_toast_visible(false),

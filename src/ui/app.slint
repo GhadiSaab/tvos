@@ -163,6 +163,7 @@ export component AppWindow inherits Window {
     // The icon of the app that sent it, if an app did.
     in property <bool> toast-has-icon;
     in property <image> toast-icon;
+    in property <string> toast-from; // the app that sent it, or ""
 
     property <bool> overlay: root.quick-open || root.dialog-open;
 
@@ -413,10 +414,14 @@ export component AppWindow inherits Window {
             animate opacity, x, y { duration: Theme.toast; easing: Theme.ease; }
             border-radius: Theme.radius-tile;
             background: Theme.surface-3;
-            drop-shadow-offset-y: 16px;
-            drop-shadow-blur: 40px;
-            drop-shadow-color: #00000080;
+            border-width: 1px;
+            border-color: #FFFFFF14;
+            drop-shadow-offset-y: 18px;
+            drop-shadow-blur: 48px;
+            drop-shadow-color: #000000A0;
             toast := Toast {
+                from: root.toast-from;
+                badge: root.toast-tone == 0 ? Icons.check : root.toast-tone == 2 ? "M12 6v8M12 18h.01" : "M12 11v7M12 6.5h.01";
                 text: root.toast-text;
                 icon: root.toast-tone == 0 ? Icons.check-circle : root.toast-tone == 2 ? Icons.alert : Icons.info;
                 icon-color: root.toast-tone == 0 ? Theme.success : root.toast-tone == 2 ? Theme.warning : Theme.accent;

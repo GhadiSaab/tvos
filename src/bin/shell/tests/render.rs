@@ -273,3 +273,19 @@ fn a_low_battery_shows_on_home() {
     let p = render("battery-none", "boot battery-demo:0 wait:400");
     assert!(!amber(&p, 1300..1740, 64..96));
 }
+
+#[test]
+fn an_apps_toast_carries_its_tone_on_its_icon() {
+    // The success colour, as the badge on the App Store's icon.
+    let p = render("app-toast", "boot wait:300 app-toast:tvos.store:Signed_in");
+    let buf = pixels(&p);
+    let green = (40..130).any(|y| {
+        (1000..1560).any(|x| {
+            near(
+                buf[(y * 1920 + x) * 3..][..3].try_into().unwrap(),
+                [0x5F, 0xD3, 0x9A],
+            )
+        })
+    });
+    assert!(green, "the tone badge");
+}
