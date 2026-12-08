@@ -4,6 +4,7 @@
 #   ./test-encore-fresh.sh            empty disk: install Encore from App Store
 #   ./test-encore-fresh.sh --release  Encore's latest GitHub release preinstalled
 #   ./test-encore-fresh.sh --release v0.3.6   that release preinstalled
+#   ./test-encore-fresh.sh --package FILE     a local package preinstalled
 #
 # The disk is thrown away and rebuilt on every run, so nothing (the old app,
 # a saved key, a Spotify sign-in) carries over. test-spotify.sh's own disk
@@ -14,7 +15,10 @@ cd "$(dirname "$0")"
 disk="$PWD/output/qemu/encore-fresh.ext4"
 rm -f "$disk"
 
-if [[ "${1:-}" == "--release" ]]; then
+if [[ "${1:-}" == "--package" ]]; then
+    export ENCORE_PACKAGE="$(realpath "${2:?--package needs a tvos-encore-*.tar.gz}")"
+    echo "$(basename "$ENCORE_PACKAGE") is preinstalled."
+elif [[ "${1:-}" == "--release" ]]; then
     tag="${2:-latest}"
     repo="https://github.com/GhadiSaab/tvos-encore/releases"
     if [[ "$tag" == "latest" ]]; then
