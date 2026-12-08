@@ -44,13 +44,13 @@ and resumed.
 than the first: it is searched for and played from the results.
 With ENCORE_STORE=1, install Encore from the App Store. Alternatively,
 ENCORE=path/to/tvos-encore-*.tar.gz puts a local package in /data/apps
-before boot. In both cases Encore shows a QR code with the forwarded LAN
-URL, the page answers at that URL, and a key is sent (ENCORE_KEY, else a
-made-up one), Soloist is downloaded from Spotify's CDN (the VM needs the
+before boot. In both cases Encore shows a QR code for its phone page on
+GitHub Pages and a key goes back through ntfy.sh, sealed as the phone
+does it (Node.js; ENCORE_KEY, else a made-up one), Soloist is downloaded from Spotify's CDN (the VM needs the
 internet) and starts with Encore's libpulse.so.0. ENCORE_ONLY=1 stops
 there (no other check). ENCORE_WAIT=seconds then leaves the box running
 that long, driven by commands written to <out-dir>/ctl, for signing in by
-hand. ENCORE_KEY="" waits for a key pasted on the setup page instead.
+hand. ENCORE_KEY="" waits for a key sent from a phone that scans the QR code.
 ENCORE_LAN=<this PC's IPv4 address on the home network> also forwards
 Soloist's Spotify Connect port and advertises it through Python's zeroconf
 package. Scan the QR from a phone on that network, then pick the TV in
@@ -167,10 +167,20 @@ def wait_re(pattern, timeout, since=0):
         time.sleep(0.2)
 
 
+def open_app(q, app_id):
+    """Open an app from Home's row, found by its place in the shell's last
+    list of apps (the row follows that order), wherever the focus was."""
+    lists = re.findall(r"apps: \d+ \(([^)]*)\)", serial_text())
+    ids = [i.strip() for i in lists[-1].split(",")] if lists else []
+    check(app_id in ids, f"{app_id} is among the shell's apps ({ids})")
+    at = ids.index(app_id) if app_id in ids else 0
+    q.key("home", *["left"] * (len(ids) + 1), *["right"] * at, "ret")
+
+
 def install_store_app(q, app_id, name, card, shot):
     """Find a published release and install it through the App Store."""
     at = mark()
-    q.key("home", *["left"] * 4, *["right"] * 3, "ret")  # Files, Discs, Settings, [App Store]
+    open_app(q, "tvos.store")
     check(wait_for("apps: tvos.store drew its first frame", 15, at), "App Store started as its own process and drew")
     check(wait_re(r"store: refreshing ", 10, at), "App Store: refreshing its repositories")
     time.sleep(3)
@@ -204,7 +214,7 @@ def jellyfin(q, address, user, password, search=None):
 
     at = mark()
     # Home's focus is where it was left: to the apps row's start first.
-    q.key("home", *["left"] * 4, "right", "right", "right", "ret")  # Files, Settings, App Store, [Jellyfin]
+    open_app(q, "dev.dimmarr.jellyfin")
     check(wait_for("apps: dev.dimmarr.jellyfin drew its first frame", 15, at), "Jellyfin started as its own process and drew")
     time.sleep(0.5)
     q.key("ret")
@@ -408,10 +418,35 @@ def control(q, seconds):
         os.remove(fifo)
 
 
+SEAL_JS = r"""
+const [t, k, message] = process.argv.slice(1);
+const raw = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "=")), c => c.charCodeAt(0));
+const key = await crypto.subtle.importKey("raw", raw(k), "AES-GCM", false, ["encrypt"]);
+const iv = crypto.getRandomValues(new Uint8Array(12));
+const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(message)));
+const body = new Uint8Array(12 + sealed.length);
+body.set(iv);
+body.set(sealed, 12);
+const r = await fetch("https://ntfy.sh/" + t, { method: "POST", body: btoa(String.fromCharCode(...body)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") });
+process.exit(r.ok ? 0 : 1);
+"""
+
+
+def send_sealed(pairing, message):
+    """What Encore's phone page does (docs/relay.js there), with Node."""
+    try:
+        r = subprocess.run(["node", "--input-type=module", "-e", SEAL_JS, pairing["t"][0], pairing["k"][0], json.dumps(message)],
+                           capture_output=True, text=True, timeout=30)
+    except (OSError, KeyError, subprocess.TimeoutExpired) as e:
+        print(f"     sealing needs Node.js and the QR's pairing: {e}", flush=True)
+        return False
+    return r.returncode == 0
+
+
 def encore(q, key, bind, port):
     """Open Encore and submit a test key or wait for a key from the user."""
     at = mark()
-    q.key("home", *["left"] * 5, *["right"] * 4, "ret")  # Files, Discs, Settings, App Store, [Encore]
+    open_app(q, ENCORE_ID)
     check(wait_for(f"apps: {ENCORE_ID} drew its first frame", 15, at), "Encore started as its own process and drew")
     url = None
     for _ in range(20):
@@ -421,29 +456,18 @@ def encore(q, key, bind, port):
         url = r.stdout.strip() or None
         if url:
             break
-    m = re.fullmatch(rf"http://{re.escape(bind)}:{port}/[0-9a-f]{{24}}", url or "")
-    check(m is not None, f"Encore: its QR code holds the setup page's address on the LAN ({url})")
+    # The QR opens Encore's phone page; the key goes back through ntfy.sh,
+    # sealed with the key after the address's "#" (never printed here).
+    m = re.fullmatch(r"https://ghadisaab\.github\.io/tvos-encore/pair/#(.+)", url or "")
+    check(m is not None, f"Encore: its QR code opens the phone page ({(url or '').split('#')[0]})")
     if not m:
         return None
-    page = m.group()
-    print(f"     Encore's setup page: {page}", flush=True)
-    try:
-        body = urllib.request.urlopen(page, timeout=10).read().decode()
-        check('name="key"' in body or "name=key" in body, "Encore: the setup page answers with its form")
-    except OSError as e:
-        check(False, f"Encore: the setup page answers ({e})")
+    pairing = urllib.parse.parse_qs(m.group(1))
     at = mark()
     if key is not None:
-        data = urllib.parse.urlencode({"key": key}).encode()
-        try:
-            body = urllib.request.urlopen(page, data=data, timeout=10).read().decode()
-            check("look like a key" not in body, "Encore: the key sent from the page is taken")
-        except OSError as e:
-            check(False, f"Encore: the key sent from the page ({e})")
+        check(send_sealed(pairing, {"key": key}), "Encore: the key sealed and sent through the relay, as the phone does")
     else:
-        with open(os.path.join(OUT, "setup-url"), "w") as f:
-            f.write(page + "\n")
-        print(f"     waiting up to 30 min for a key pasted on {page}", flush=True)
+        print("     waiting up to 30 min: scan the TV's QR code with a phone, on any network", flush=True)
     saved = wait_for("encore: a new key was saved", 10 if key is not None else 1800, at)
     check(saved, "Encore: the key saved")
     if key is not None:

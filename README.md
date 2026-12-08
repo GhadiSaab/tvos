@@ -62,15 +62,21 @@ they are missing. That QEMU build includes the PulseAudio client backend.
 Use `TVOS_QEMU_AUDIO=none bash test-spotify.sh` for a silent run.
 
 Open **App Store**, install **Encore**, then open it from Home. Scan its
-QR from a phone on the same LAN and paste the Soloist key on that page.
-After Soloist starts, the launcher advertises the VM on the LAN. Select
-`tvos` from Spotify's device picker. On a host with multiple network
-interfaces, set `ENCORE_LAN` to the host IPv4 address on the phone's LAN
-before launching. The test disk is saved at `output/qemu/encore-data.ext4`.
+QR code with a phone, on any network: the page opens your Soloist key on
+Spotify, sends it to the TV and signs you in. After Soloist starts, the
+launcher advertises the VM on the LAN; select `tvos` from Spotify's device
+picker (that step needs the phone on the host's LAN). On a host with
+multiple network interfaces, set `ENCORE_LAN` to the host IPv4 address on
+the phone's LAN before launching. The test disk is saved at
+`output/qemu/encore-data.ext4`.
+
+`./test-encore-fresh.sh` does the same on a new, throwaway disk each time,
+as on a TV that never had Encore (`--release [vX.Y.Z]` preinstalls an
+Encore release from GitHub instead of going through App Store).
 
 `ENCORE_STORE=1 ENCORE_ONLY=1 just smoke` uses a fresh disk to test the
-Store download, installation and setup page with a test key. It also
-requires `zbarimg`.
+Store download, installation and setup with a test key. It also
+requires `zbarimg` and Node.js.
 
 ## Install it on a PC
 
