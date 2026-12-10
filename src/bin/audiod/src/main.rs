@@ -17,6 +17,12 @@
 //! bluez-alsa's D-Bus signals, or the settings file. Clients subscribe
 //! (`AudioRequest::Subscribe`) and get the status after every change.
 //!
+//! A TV's ELD goes away for a moment while the display changes mode (a
+//! refresh rate matched to a film, a resolution chosen in Settings): the
+//! HDMI output it describes is kept for `HDMI_GRACE` after that, so sound
+//! doesn't move to another output and Auto doesn't take the TV for one
+//! plugged in again (see `Held`).
+//!
 //! Not in this build: UI sounds (there is no request for them yet).
 
 mod bluetooth;
@@ -26,6 +32,7 @@ mod receiver;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 use matte_alsa::{
     analog_outputs, enabled_passthrough, fixed_bits, fixed_rate, hdmi_pins, max_channels,
     passthrough_formats, pcm_bit_choices, pcm_channel_choices, pcm_rate_choices, unmute_analog,
@@ -120,6 +127,45 @@ fn output(
     }
 }
 
+/// How long an HDMI output whose ELD went away is still taken as there:
+/// longer than a modeset (a few hundred ms, up to about 2 s for a TV that
+/// re-syncs slowly), shorter than unplugging a cable and plugging it back.
+const HDMI_GRACE: Duration = Duration::from_secs(4);
+
+/// HDMI outputs seen lately, and since when each has been missing.
+#[derive(Default)]
+struct Held {
+    seen: HashMap<String, (AudioOutput, Option<Instant>)>,
+}
+
+impl Held {
+    /// Add to `outputs` the HDMI outputs missing for less than
+    /// `HDMI_GRACE` (as they last were), remember the ones there, and
+    /// forget the ones gone for longer. Returns when the next one should
+    /// be let go, so the caller looks again then.
+    fn keep(&mut self, outputs: &mut Vec<AudioOutput>, now: Instant) -> Option<Instant> {
+        for o in outputs.iter().filter(|o| o.kind == OutputKind::Hdmi) {
+            self.seen.insert(o.id.clone(), (o.clone(), None));
+        }
+        let mut next: Option<Instant> = None;
+        self.seen.retain(|id, (o, since)| {
+            if outputs.iter().any(|x| &x.id == id) {
+                return true;
+            }
+            let since = *since.get_or_insert(now);
+            let until = since + HDMI_GRACE;
+            if now >= until {
+                log::info!("output {id}: gone");
+                return false;
+            }
+            outputs.push(o.clone());
+            next = Some(next.map_or(until, |n| n.min(until)));
+            true
+        });
+        next
+    }
+}
+
 /// Cards whose analog outputs have been unmuted.
 type Unmuted = std::collections::HashSet<String>;
 
@@ -130,7 +176,9 @@ fn scan(
     unmuted: &mut Unmuted,
     proc_asound: &Path,
     bluetooth: &[bluetooth::BtOutput],
-) -> AudioStatus {
+    held: &mut Held,
+    now: Instant,
+) -> (AudioStatus, Option<Instant>) {
     let mut outputs: Vec<AudioOutput> = Vec::new();
     // Order of appearance decides Auto at boot (the last one wins): built-in
     // speakers and line outs, then HDMI, then headphones in the jack and USB
@@ -244,6 +292,9 @@ fn scan(
             o.id = format!("{}#{n}", o.id);
         }
     }
+    // A TV changing mode: still there (and still where it was in Auto's
+    // order) for a moment.
+    let recheck = held.keep(&mut outputs, now);
     let ids: Vec<String> = outputs.iter().map(|o| o.id.clone()).collect();
     arrivals.update(&ids);
     // A device the user disabled is never used, chosen or not: with only
@@ -265,11 +316,14 @@ fn scan(
             (None, OutputKind::Hdmi) => VolumeMethod::Cec,
             (None, _) => VolumeMethod::None,
         });
-    AudioStatus {
-        outputs,
-        active,
-        volume_method,
-    }
+    (
+        AudioStatus {
+            outputs,
+            active,
+            volume_method,
+        },
+        recheck,
+    )
 }
 
 fn main() {
@@ -288,6 +342,7 @@ fn main() {
             let mut last: Option<AudioStatus> = None;
             let mut arrivals = Arrivals::default();
             let mut unmuted = Unmuted::new();
+            let mut held = Held::default();
             let wake = Wake::new();
             events::spawn(wake.clone());
             // The system bus, for Bluetooth outputs (none without it); a
@@ -327,13 +382,15 @@ fn main() {
                     }
                     None => vec![],
                 };
-                let s = scan(
+                let (s, recheck) = scan(
                     &policy,
                     settings.get(),
                     &mut arrivals,
                     &mut unmuted,
                     Path::new("/proc/asound"),
                     &bt,
+                    &mut held,
+                    Instant::now(),
                 );
                 if last.as_ref() != Some(&s) {
                     for o in &s.outputs {
@@ -365,7 +422,7 @@ fn main() {
                     .and_then(|id| s.outputs.iter().find(|o| &o.id == id))
                     .and_then(|o| o.pcm.as_deref());
                 receiver.update(receive, active_pcm);
-                wake.wait(None);
+                wake.wait(recheck);
             }
         });
     }
@@ -416,6 +473,55 @@ impl Shared {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn hdmi(id: &str) -> AudioOutput {
+        AudioOutput {
+            id: id.into(),
+            name: "TV".into(),
+            kind: OutputKind::Hdmi,
+            connected: true,
+            supported_passthrough: vec![],
+            passthrough: vec![],
+            max_pcm_channels: 2,
+            device_max_channels: 2,
+            delay_ms: 0,
+            pcm: Some("hw:0,3".into()),
+            pcm_rates: vec![],
+            pcm_bits: vec![],
+            pcm_channels: vec![],
+            pcm_rate: None,
+            pcm_sample_bits: None,
+            volume_percent: None,
+            details: AudioDetails::default(),
+            codec: None,
+            codecs: vec![],
+        }
+    }
+
+    #[test]
+    fn a_tv_changing_mode_stays_for_a_moment() {
+        let mut held = Held::default();
+        let t0 = Instant::now();
+        let mut outs = vec![hdmi("hdmi:tv")];
+        assert_eq!(held.keep(&mut outs, t0), None);
+        // The ELD blinks during the modeset: the TV is still listed.
+        let mut outs = vec![];
+        let next = held.keep(&mut outs, t0 + Duration::from_millis(100));
+        assert_eq!(outs.len(), 1);
+        assert_eq!(next, Some(t0 + Duration::from_millis(100) + HDMI_GRACE));
+        // Back before the grace ends: nothing held any more.
+        let mut outs = vec![hdmi("hdmi:tv")];
+        assert_eq!(held.keep(&mut outs, t0 + Duration::from_secs(1)), None);
+        assert_eq!(outs.len(), 1);
+        // Unplugged for good: gone once the grace is over.
+        let t1 = t0 + Duration::from_secs(2);
+        let mut outs = vec![];
+        held.keep(&mut outs, t1);
+        assert_eq!(outs.len(), 1);
+        let mut outs = vec![];
+        assert_eq!(held.keep(&mut outs, t1 + HDMI_GRACE), None);
+        assert!(outs.is_empty());
+    }
 
     #[test]
     fn auto_follows_the_device_plugged_in_last() {

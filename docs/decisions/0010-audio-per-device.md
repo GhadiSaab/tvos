@@ -58,6 +58,13 @@ plugged in last; at boot a USB device counts as plugged in after HDMI) or a
 specific device, used whenever it is connected. The shell says "Sound on
 <device>" when it changes.
 
+A TV's ELD goes away for a moment while the display changes mode (refresh
+rate matched to a film, a resolution chosen in Settings). An HDMI output
+whose ELD went away is still taken as connected for 4 seconds, in its place
+in Auto's order, so sound doesn't move to another device and the TV isn't
+taken for one plugged in again. The player tries again to open an output it
+couldn't open (every 500 ms) or that failed while playing (issue #96).
+
 **Who applies it.** audiod reads the settings file whenever the shell
 writes it (and looks at its outputs again when a card, jack, ELD or
 Bluetooth device changes; decision 0020), and reports per output what will actually happen: `passthrough` (formats

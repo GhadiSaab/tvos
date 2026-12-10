@@ -1,6 +1,10 @@
 //! The sound thread, the master clock: the active output, its format, passthrough and volume.
 
 use super::*;
+use std::time::Instant;
+
+/// How long after a failed open the output is tried again.
+const REOPEN_AFTER: Duration = Duration::from_millis(500);
 
 /// A chunk of sound: (generation, pts in µs, samples as bytes).
 pub(super) type Chunk = (u64, i64, Vec<u8>);
@@ -37,7 +41,10 @@ pub(super) fn take_back(
 
 pub(super) fn audio_loop(sh: Arc<Shared>) {
     let mut pcm: Option<(Sink, AudioFormat, Pcm)> = None;
-    let mut failed: Option<(Sink, AudioFormat)> = None;
+    // The output and format that couldn't be opened, and when to try
+    // again: an HDMI device is busy or gone for a moment while the display
+    // changes mode, then plays again (issue #96).
+    let mut failed: Option<((Sink, AudioFormat), Instant)> = None;
     let mut gen = sh.generation.load(Ordering::Relaxed);
     let mut was_playing = false;
     // The gain the last chunk ended at: a change ramps over the next one.
@@ -59,9 +66,11 @@ pub(super) fn audio_loop(sh: Arc<Shared>) {
         // format (passthrough or not, chosen again when either changes).
         let f = sh.fmt();
         let want = sh.sink.lock().unwrap().clone().map(|s| (s, f));
-        if pcm.as_ref().map(|p| (&p.0, &p.1)) != want.as_ref().map(|w| (&w.0, &w.1))
-            && failed != want
-        {
+        let retry = match &failed {
+            Some((f, at)) => want.as_ref() != Some(f) || Instant::now() >= *at,
+            None => true,
+        };
+        if pcm.as_ref().map(|p| (&p.0, &p.1)) != want.as_ref().map(|w| (&w.0, &w.1)) && retry {
             pcm = None;
             sh.audio_clock.store(false, Ordering::Relaxed);
             written.clear();
@@ -81,11 +90,17 @@ pub(super) fn audio_loop(sh: Arc<Shared>) {
                         failed = None;
                     }
                     Err(e) => {
-                        log::warn!("sound: can't open {}: {e}", s.pcm);
-                        (sh.send)(PlayerEvent::Notice {
-                            message: format!("No sound: {e}"),
-                        });
-                        failed = want.clone();
+                        // Said once per output, then tried again quietly.
+                        let again = failed
+                            .as_ref()
+                            .is_some_and(|(w, _)| Some(w) == want.as_ref());
+                        if !again {
+                            log::warn!("sound: can't open {}: {e}", s.pcm);
+                            (sh.send)(PlayerEvent::Notice {
+                                message: format!("No sound: {e}"),
+                            });
+                        }
+                        failed = want.clone().map(|w| (w, Instant::now() + REOPEN_AFTER));
                     }
                 }
             }
@@ -191,7 +206,9 @@ pub(super) fn audio_loop(sh: Arc<Shared>) {
             gain = to;
         }
         if let Err(e) = p.write(&samples) {
-            log::warn!("sound: {e}");
+            // Opened again on the next turn (the display changing mode
+            // takes an HDMI device away for a moment).
+            log::warn!("sound: {e}; opening the output again");
             pcm = None;
             continue;
         }

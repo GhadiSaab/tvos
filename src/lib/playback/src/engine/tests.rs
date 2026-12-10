@@ -1,7 +1,7 @@
 use super::{
     audio_ahead_us, hw_device, output_bits, output_rate, passthrough_mode, scale, summary,
-    take_back, timeshift, volume_now, AudioFormat, Merger, SentVolume, Session, Sink,
-    AUDIO_AHEAD_US, LIVE_AUDIO_AHEAD_US, OutSize,
+    take_back, timeshift, volume_now, AudioFormat, Merger, OutSize, SentVolume, Session, Sink,
+    AUDIO_AHEAD_US, LIVE_AUDIO_AHEAD_US,
 };
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -431,8 +431,20 @@ fn hdr_for_a_gpu_composing_shell_is_left_in_ycbcr() {
     );
     assert_eq!(yuv, shown, "every frame for the shell's GPU");
     // The information panel says so (its details are refreshed each 0.9 s).
-    let tone = || s.sh.details.lock().unwrap().clone().unwrap().details.tone_map;
-    assert!(wait(|| tone().ends_with("by the shell's GPU")), "{}", tone());
+    let tone = || {
+        s.sh.details
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap()
+            .details
+            .tone_map
+    };
+    assert!(
+        wait(|| tone().ends_with("by the shell's GPU")),
+        "{}",
+        tone()
+    );
     showing.stop(s);
 }
 
