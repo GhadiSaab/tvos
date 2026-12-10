@@ -620,6 +620,7 @@ impl Shell {
             Effect::AppOption(choice) => self.app_option(choice),
             Effect::MoveApp(d) => self.move_app(d),
             Effect::MoveDone(keep) => self.move_done(keep),
+            Effect::MoveRemove => self.move_remove(),
             Effect::AppAction(a) => self.app_action(a),
             Effect::OpenUri(uri) => self.open_uri(uri),
             Effect::OpenCard { row, card } => self.open_card(row, card),

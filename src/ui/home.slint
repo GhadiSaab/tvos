@@ -313,7 +313,7 @@ export component HomeScreen {
         Text {
             x: 0;
             y: 0;
-            text: root.moving ? "Move with ‹ and ›. OK to place it, Back to leave it where it was." : "Apps";
+            text: "Apps";
             color: Theme.text-2;
             font-family: Theme.ui-font;
             font-size: 24px;
@@ -323,8 +323,11 @@ export component HomeScreen {
             y: 56px;
             height: 160px;
             for app[i] in root.apps: Rectangle {
+                // Picked up: the tile lifts off the row while it moves.
+                property <bool> lifted: root.moving && root.f-apps && root.app-focus == i;
                 x: i * 240px - root.apps-x;
-                y: 0;
+                y: self.lifted ? -16px : 0px;
+                animate y { duration: Theme.focus-move; easing: Theme.ease; }
                 width: 208px;
                 height: 117px;
                 AppTile {
@@ -341,13 +344,23 @@ export component HomeScreen {
                 if root.f-apps && root.app-focus == i: Text {
                     y: 117px + 24px;
                     width: 208px;
-                    // Moving: arrows around its name.
+                    // Moving: arrows around its name, and Down to take it off.
                     text: root.moving ? "‹  " + app.name + "  ›" : app.name;
                     horizontal-alignment: center;
                     color: Theme.text;
                     font-family: Theme.ui-font;
                     font-size: 22px;
                     font-weight: 600;
+                }
+                if self.lifted: Text {
+                    y: 117px + 56px;
+                    width: 208px;
+                    text: "▾  Remove";
+                    horizontal-alignment: center;
+                    color: Theme.text-3;
+                    font-family: Theme.ui-font;
+                    font-size: 18px;
+                    font-weight: 500;
                 }
             }
             Rectangle {

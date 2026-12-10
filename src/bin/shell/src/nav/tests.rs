@@ -767,6 +767,10 @@ fn app_options_and_moving_on_home() {
     );
     assert_eq!(n.handle(Action::Back, &c), vec![Effect::MoveDone(false)]);
     assert!(!n.home_moving);
+    // Down while moving takes the tile off Home (issue #86).
+    n.home_moving = true;
+    assert_eq!(n.handle(Action::Down, &c), vec![Effect::MoveRemove]);
+    assert!(!n.home_moving);
     // Remove from Home, from the options.
     n.dialog = Some(Dialog {
         kind: DialogKind::AppOptions {

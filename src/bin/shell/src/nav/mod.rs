@@ -108,9 +108,10 @@ pub enum DialogKind {
     Power,
     /// "Keep this refresh rate?" after switching; reverts on its own.
     ConfirmMode,
-    /// An app tile's options, after OK was held on it (decision 0023):
-    /// on Home (`from_home`: Move, Remove from Home, Cancel) or in All apps
-    /// (Add to Home or Remove from Home, Cancel; `on_home` says which).
+    /// An app tile's options, after OK was held on it in All apps
+    /// (decision 0023): Add to Home or Remove from Home, Cancel (`on_home`
+    /// says which). On Home, holding OK picks the tile up instead, with no
+    /// dialog (`from_home` is then never set by the shell).
     AppOptions {
         from_home: bool,
         on_home: bool,
@@ -206,6 +207,9 @@ pub enum Effect {
     MoveApp(i32),
     /// Moving ends: the new place kept (OK), or the old one back (Back).
     MoveDone(bool),
+    /// Down while moving: the tile goes back where it was and off Home
+    /// (it stays in All apps).
+    MoveRemove,
     /// An action for the app on screen.
     AppAction(Action),
     /// Open a URI with the app that handles it.

@@ -146,11 +146,21 @@ impl Shell {
         }
     }
 
-    /// The focused app tile's options.
+    /// OK held on a tile. On Home it is picked up at once (no dialog,
+    /// issue #86): Left and Right move it, OK places it, Back puts it back,
+    /// Down takes it off Home. In All apps: its options.
     fn open_app_options(&mut self) {
         let Some((id, from_home)) = self.hold_target() else {
             return;
         };
+        if from_home {
+            self.app_menu = Some(id);
+            self.nav.home_moving = true;
+            self.app_option(AppChoice::Move);
+            self.last_input = Instant::now();
+            self.sync();
+            return;
+        }
         let on_home = self.home_ids.contains(&id);
         self.app_menu = Some(id);
         self.nav.dialog = Some(Dialog {
@@ -254,6 +264,17 @@ impl Shell {
         if from < self.home_ids.len() && to < self.home_ids.len() {
             self.home_ids.swap(from, to);
             self.home_tiles();
+        }
+    }
+
+    /// Down while moving: the row as it was, without the tile.
+    pub(super) fn move_remove(&mut self) {
+        let id = self.home_ids.get(self.nav.home_app).cloned();
+        self.move_done(false);
+        if let Some(id) = id {
+            self.app_menu = Some(id);
+            self.app_option(AppChoice::ToggleHome);
+            self.nav.home_app = self.nav.home_app.min(self.home_ids.len().saturating_sub(1));
         }
     }
 

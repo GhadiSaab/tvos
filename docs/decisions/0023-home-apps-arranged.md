@@ -1,10 +1,16 @@
 # 0023: The viewer arranges Home's apps
 
-**Decision.** Holding OK on an app tile for half a second opens its
-options. On Home: Move (Left and Right move it along the row, OK places
-it, Back leaves it where it was) and Remove from Home (it stays in All
-apps). In All apps: Remove from Home, or Add to Home (at the end of the
-row). A shorter press opens the app, as before.
+**Decision.** Holding OK on an app tile for half a second acts on it. On
+Home the tile is picked up, with no dialog (issue #86): it lifts off the
+row, Left and Right move it along the row, OK places it, Back leaves it
+where it was, and Down takes it off Home (it stays in All apps). In All
+apps it opens the tile's options: Remove from Home, or Add to Home (at the
+end of the row). A shorter press opens the app, as before.
+
+**Why no dialog on Home.** Moving is what a hold on Home is for almost
+every time; a dialog in front of the row hid the very row being arranged
+and asked for one more press. The tile itself shows what the keys do: its
+name between ‹ and ›, and "▾ Remove" under it.
 
 **Why holding OK.** It is what TV remotes already do (Google TV, Apple TV),
 every remote, keyboard and controller has OK, and nothing else on Home or

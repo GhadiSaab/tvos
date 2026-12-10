@@ -195,8 +195,8 @@ fn seeking_shows_the_apps_picture_above_the_playhead() {
 
 #[test]
 fn holding_ok_on_a_tile_takes_it_off_home() {
-    // Hold OK on Files: its options; Remove from Home.
-    let p = render("home-remove", "boot hold down ok");
+    // Hold OK on Files: it is picked up (no dialog); Down takes it off.
+    let p = render("home-remove", "boot hold down wait:400");
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("render");
     let saved = std::fs::read_to_string(dir.join("data-home-remove/settings.toml")).unwrap();
     assert!(saved.contains("home_hidden = [\"matte.files\"]"), "{saved}");
@@ -209,8 +209,8 @@ fn holding_ok_on_a_tile_takes_it_off_home() {
 
 #[test]
 fn a_tile_moved_along_home_stays_there() {
-    // Hold OK on Files, Move, one place right, OK.
-    render("home-move", "boot hold ok right ok");
+    // Hold OK on Files: picked up at once; one place right, OK.
+    render("home-move", "boot hold right ok");
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("render");
     let saved = std::fs::read_to_string(dir.join("data-home-move/settings.toml")).unwrap();
     assert!(
