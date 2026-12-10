@@ -452,6 +452,8 @@ impl Settings {
                     s.input_devices = devices.map(|list| {
                         list.into_iter()
                             .map(|d| InputDevice {
+                                key: d.key,
+                                id: 0,
                                 kind: match d.kind.as_str() {
                                     "keyboard" => DeviceKind::Keyboard,
                                     "gamepad" => DeviceKind::Gamepad,

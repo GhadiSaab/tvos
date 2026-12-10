@@ -129,6 +129,10 @@ pub struct DisplayInfo {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InputDeviceInfo {
+    /// Its stable key (`matte_input::InputDevice::key`), the key of its
+    /// keyboard layout in the settings.
+    #[serde(default)]
+    pub key: String,
     pub name: String,
     /// "keyboard", "gamepad" or "remote".
     pub kind: String,

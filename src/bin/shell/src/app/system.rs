@@ -620,6 +620,7 @@ impl Shell {
         self.input_devices.as_ref().map(|list| {
             list.iter()
                 .map(|d| InputDeviceInfo {
+                    key: d.key.clone(),
                     name: d.name.clone(),
                     kind: match d.kind {
                         DeviceKind::Keyboard => "keyboard",

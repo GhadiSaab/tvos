@@ -125,6 +125,19 @@ impl Shell {
         self.store.get().keyboard_layout
     }
 
+    /// The layout of the keyboard with this reader id (the default one for
+    /// a key from no known keyboard).
+    pub fn keyboard_layout_for(&self, device: Option<u64>) -> KeyboardLayout {
+        let key = device.and_then(|id| {
+            self.input_devices
+                .as_ref()?
+                .iter()
+                .find(|d| d.id == id)
+                .map(|d| d.key.as_str())
+        });
+        self.store.get().keyboard_layout_of(key)
+    }
+
     /// A key event from a device backend: on the keyboard screen, keys that
     /// type characters type them; everything else is a remote action. Enter
     /// submits text typed on a real keyboard, but after the arrows have moved

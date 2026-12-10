@@ -390,7 +390,13 @@ pub struct Settings {
     pub show_ui_fps: bool,
     /// Show the box's CPU, memory, load and temperature on screen.
     pub show_system_stats: bool,
+    /// The layout of keyboards that have none of their own below (and of
+    /// a keyboard seen for the first time).
     pub keyboard_layout: KeyboardLayout,
+    /// Each keyboard's own layout, by its `InputDevice::key` (issue #93):
+    /// a French keyboard and an American one can both be plugged in.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub keyboard_layouts: std::collections::BTreeMap<String, KeyboardLayout>,
     /// Refresh rate the box and its menus run at, in Hz (exact: 59.94 is
     /// not 60). `None` = Auto, decided by display-modes.toml. Only saved
     /// after the user confirmed the TV shows it. Video may still switch to
@@ -484,6 +490,7 @@ impl Default for Settings {
             show_ui_fps: false,
             show_system_stats: false,
             keyboard_layout: KeyboardLayout::default(),
+            keyboard_layouts: Default::default(),
             ui_refresh_hz: None,
             ui_resolution: None,
             cec_take_over_input: false,
@@ -545,6 +552,15 @@ impl Settings {
     }
 
     /// Whether the user disabled audio device `id`.
+    /// The layout of the keyboard whose `InputDevice::key` is `key`: its
+    /// own, else the default one (`None`: a keyboard not known, or a key
+    /// from the desktop window).
+    pub fn keyboard_layout_of(&self, key: Option<&str>) -> KeyboardLayout {
+        key.and_then(|k| self.keyboard_layouts.get(k))
+            .copied()
+            .unwrap_or(self.keyboard_layout)
+    }
+
     pub fn audio_device_disabled(&self, id: &str) -> bool {
         self.audio_devices.get(id).is_some_and(|d| d.disabled)
     }
@@ -916,7 +932,9 @@ pub fn parse_dns_servers(s: &str) -> Result<Vec<std::net::IpAddr>, String> {
             .parse()
             .map_err(|_| format!("{item} isn't an IPv4 or IPv6 address"))?;
         let usable = match ip {
-            std::net::IpAddr::V4(a) => !(a.is_unspecified() || a.is_broadcast() || a.is_multicast()),
+            std::net::IpAddr::V4(a) => {
+                !(a.is_unspecified() || a.is_broadcast() || a.is_multicast())
+            }
             std::net::IpAddr::V6(a) => !(a.is_unspecified() || a.is_multicast()),
         };
         if !usable || ip.is_loopback() {
@@ -1234,6 +1252,25 @@ mod tests {
     }
 
     #[test]
+    fn each_keyboard_has_its_own_layout() {
+        let s: Settings = toml::from_str(
+            "keyboard_layout = \"german\"\n[keyboard_layouts]\n\"usb:046d:c31c:Logitech USB Keyboard\" = \"french\"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            s.keyboard_layout_of(Some("usb:046d:c31c:Logitech USB Keyboard")),
+            KeyboardLayout::French
+        );
+        assert_eq!(
+            s.keyboard_layout_of(Some("bluetooth:0001:0002:K380")),
+            KeyboardLayout::German
+        );
+        assert_eq!(s.keyboard_layout_of(None), KeyboardLayout::German);
+        let restored: Settings = toml::from_str(&toml::to_string(&s).unwrap()).unwrap();
+        assert_eq!(restored, s);
+    }
+
+    #[test]
     fn keyboard_layout_defaults_to_us_and_round_trips() {
         let old: Settings = toml::from_str("reduce_motion = true").unwrap();
         assert_eq!(old.keyboard_layout, KeyboardLayout::Us);
@@ -1284,7 +1321,15 @@ mod tests {
             Ok(vec!["9.9.9.9".to_string(), "2606:4700:4700::1111".into()])
         );
         assert_eq!(ok("fe80::1 fe80::1").map(|v| v.len()), Ok(1), "once");
-        for bad in ["dns.google", "1.2.3", "0.0.0.0", "127.0.0.1", "::1", "ff02::2", "1.1.1.1,8.8.8.8,9.9.9.9"] {
+        for bad in [
+            "dns.google",
+            "1.2.3",
+            "0.0.0.0",
+            "127.0.0.1",
+            "::1",
+            "ff02::2",
+            "1.1.1.1,8.8.8.8,9.9.9.9",
+        ] {
             assert!(ok(bad).is_err(), "{bad}");
         }
     }

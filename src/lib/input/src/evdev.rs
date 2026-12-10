@@ -202,8 +202,9 @@ fn device_name(f: &File) -> String {
     String::from_utf8_lossy(&buf[..end]).into_owned()
 }
 
-/// EVIOCGID: how the device is attached (`struct input_id`'s bustype).
-fn device_bus(f: &File) -> Bus {
+/// EVIOCGID: how the device is attached and who made it (`struct
+/// input_id`: bustype, vendor, product, version).
+fn device_id(f: &File) -> Option<[u16; 4]> {
     let mut id = [0u16; 4];
     let r = unsafe {
         libc::ioctl(
@@ -212,11 +213,19 @@ fn device_bus(f: &File) -> Bus {
             id.as_mut_ptr(),
         )
     };
-    if r < 0 {
-        Bus::Other
-    } else {
-        Bus::from_bustype(id[0])
-    }
+    (r >= 0).then_some(id)
+}
+
+/// A device's stable key (`InputDevice::key`).
+pub fn device_key(bus: Bus, vendor: u16, product: u16, name: &str) -> String {
+    let bus = match bus {
+        Bus::Usb => "usb",
+        Bus::Bluetooth => "bluetooth",
+        Bus::BuiltIn => "built-in",
+        Bus::Virtual => "virtual",
+        Bus::Other => "other",
+    };
+    format!("{bus}:{vendor:04x}:{product:04x}:{name}")
 }
 
 fn classify(
@@ -294,6 +303,7 @@ impl Modifiers {
         let [left_shift, right_shift, left_ctrl, right_ctrl, left_alt, right_alt] = self.held;
         let ctrl = left_ctrl || right_ctrl;
         KeyboardKey {
+            device: 0,
             name,
             shift: left_shift || right_shift,
             alt_gr: right_alt || ctrl && left_alt,
@@ -558,10 +568,15 @@ impl EvdevReader {
                     keys
                 });
                 self.next_id += 1;
+                let id = device_id(&file);
+                let bus = id.map_or(Bus::Other, |i| Bus::from_bustype(i[0]));
+                let (vendor, product) = id.map_or((0, 0), |i| (i[1], i[2]));
                 let info = InputDevice {
+                    key: device_key(bus, vendor, product, &name),
+                    id: self.next_id,
                     name,
                     kind,
-                    bus: device_bus(&file),
+                    bus,
                 };
                 self.devices.push(Device {
                     id: self.next_id,
@@ -730,7 +745,10 @@ impl EvdevReader {
                         }
                         continue;
                     }
-                    key_name(code).map(|name| modifiers.stroke(name))
+                    key_name(code).map(|name| KeyboardKey {
+                        device: id,
+                        ..modifiers.stroke(name)
+                    })
                 } else {
                     None
                 };
@@ -835,6 +853,8 @@ mod tests {
                 id,
                 path: format!("/dev/input/event{id}").into(),
                 info: InputDevice {
+                    key: format!("usb:0000:000{id}:Keyboard {id}"),
+                    id,
                     name: format!("Keyboard {id}"),
                     kind: DeviceKind::Keyboard,
                     bus: Bus::Usb,

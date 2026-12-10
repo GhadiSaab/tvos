@@ -370,6 +370,8 @@ pub fn step(s: &mut Settings, step: &str) -> bool {
         // What Settings > Remotes & devices lists on a box with a few devices.
         use matte_input::{Bus, DeviceKind, InputDevice};
         let dev = |name: &str, kind, bus| InputDevice {
+            key: format!("usb:046d:c31c:{name}"),
+            id: 0,
             name: name.into(),
             kind,
             bus,

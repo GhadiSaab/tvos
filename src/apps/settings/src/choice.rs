@@ -23,6 +23,8 @@ pub(super) enum ChoiceKind {
     SubtitleColour,
     SubtitleBackground,
     KeyboardLayout,
+    /// One keyboard's own layout (its `InputDevice::key`).
+    KeyboardLayoutOf(String),
     Resolution,
     RefreshRate,
     /// What to do with a saved or connected Wi-Fi network.
@@ -512,6 +514,13 @@ impl Settings {
                     .map(|layout| opt(layout.label(), String::new(), None, ChoiceValue::KeyboardLayout(layout)))
                     .collect(),
             ),
+            ChoiceKind::KeyboardLayoutOf(_) => (
+                "Keyboard layout",
+                "What this keyboard types. Each keyboard keeps its own.",
+                KeyboardLayout::ALL.into_iter()
+                    .map(|layout| opt(layout.label(), String::new(), None, ChoiceValue::KeyboardLayout(layout)))
+                    .collect(),
+            ),
             ChoiceKind::Wifi(_) | ChoiceKind::VpnRemove(_) => unreachable!("handled above"),
             ChoiceKind::Resolution => (
                 "Resolution",
@@ -569,6 +578,9 @@ impl Settings {
                 Some(ChoiceValue::SubtitleBackground(s.subtitle_background))
             }
             ChoiceKind::KeyboardLayout => Some(ChoiceValue::KeyboardLayout(s.keyboard_layout)),
+            ChoiceKind::KeyboardLayoutOf(ref key) => Some(ChoiceValue::KeyboardLayout(
+                s.keyboard_layout_of(Some(key.as_str())),
+            )),
             ChoiceKind::Resolution
             | ChoiceKind::RefreshRate
             | ChoiceKind::Wifi(_)
@@ -630,9 +642,11 @@ impl Settings {
         let Some(kind) = self.choice.clone() else {
             return;
         };
-        // The network's SSID, or the VPN's id.
+        // The network's SSID, the VPN's id, or the keyboard's key.
         let target = match &kind {
-            ChoiceKind::Wifi(s) | ChoiceKind::VpnRemove(s) => s.clone(),
+            ChoiceKind::Wifi(s) | ChoiceKind::VpnRemove(s) | ChoiceKind::KeyboardLayoutOf(s) => {
+                s.clone()
+            }
             _ => String::new(),
         };
         let page = self.choice_page(kind);
@@ -671,6 +685,9 @@ impl Settings {
             ChoiceValue::SubtitleBackground(v) => {
                 self.store.update(move |s| s.subtitle_background = v)
             }
+            ChoiceValue::KeyboardLayout(v) if !target.is_empty() => self.store.update(move |s| {
+                s.keyboard_layouts.insert(target.clone(), v);
+            }),
             ChoiceValue::KeyboardLayout(v) => self.store.update(move |s| s.keyboard_layout = v),
             ChoiceValue::UiMode { size, hz, .. } => {
                 if i != page.current {

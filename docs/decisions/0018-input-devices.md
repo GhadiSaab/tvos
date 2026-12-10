@@ -43,9 +43,15 @@ buttons. An action map can use a Linux key name or a quoted decimal
 evdev code, which works even if the name is missing from the built-in
 table. Gamepads have their own button map, with the D-pad, hat and
 left stick all moving focus. Only a keyboard types. Settings >
-Remotes & devices > Keyboard layout selects US QWERTY (the
-default), French AZERTY or German QWERTZ for every physical keyboard
-on the box. Evdev codes describe positions, so text and letter
+Remotes & devices gives each keyboard its own layout (issue #93): OK
+on a keyboard in the device list picks US QWERTY, French AZERTY or
+German QWERTZ for it. A keyboard is known by its key,
+`<bus>:<vendor>:<product>:<name>` from EVIOCGID and its name, so it
+keeps its layout across ports, reconnections and reboots
+(`keyboard_layouts` in settings.toml). Keyboards without one of their
+own, a keyboard seen for the first time among them, use Keyboard layout
+(US QWERTY by default), which first setup asks for. Each key is
+translated with the layout of the keyboard it was typed on. Evdev codes describe positions, so text and letter
 shortcuts use the selected layout. Layout tables describe characters
 for plain, Shift and, where provided, AltGr and Shift+AltGr. Each
 keyboard keeps its own modifiers. Right Alt or Ctrl+Alt acts as AltGr.

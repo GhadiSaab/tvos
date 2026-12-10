@@ -345,7 +345,7 @@ impl Platform for Kms {
                 match ev {
                     Event::Input(mut i) => {
                         with_shell(|s| {
-                            let index = match s.keyboard_layout() {
+                            let index = match s.keyboard_layout_for(i.keyboard_device()) {
                                 KeyboardLayout::Us => 0,
                                 KeyboardLayout::French => 1,
                                 KeyboardLayout::German => 2,

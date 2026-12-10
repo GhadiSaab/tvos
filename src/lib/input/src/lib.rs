@@ -73,6 +73,13 @@ impl Bus {
 /// A remote, keyboard or game controller the shell reads.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InputDevice {
+    /// Who it is, the same across ports, reconnections and reboots:
+    /// "<bus>:<vendor>:<product>:<name>" (vendor and product in hex), the
+    /// key of its settings (its keyboard layout).
+    pub key: String,
+    /// This reader's number for it while it stays connected: the `device`
+    /// of its `KeyboardKey`s.
+    pub id: u64,
     pub name: String,
     pub kind: DeviceKind,
     pub bus: Bus,
@@ -81,6 +88,8 @@ pub struct InputDevice {
 /// A key press with the modifiers held on its keyboard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KeyboardKey {
+    /// The `InputDevice::id` of the keyboard it was typed on.
+    pub device: u64,
     name: &'static str,
     shift: bool,
     alt_gr: bool,
@@ -89,6 +98,12 @@ pub struct KeyboardKey {
 }
 
 impl InputEvent {
+    /// The keyboard the key was typed on (its `InputDevice::id`), if it is
+    /// a keyboard key.
+    pub fn keyboard_device(&self) -> Option<u64> {
+        self.keyboard.map(|k| k.device)
+    }
+
     /// Apply the chosen keyboard layout. Dedicated buttons already carry
     /// an action; the unshifted letter gives the shortcut on other keys.
     pub fn translate_keyboard(&mut self, layout: &TextMap, shortcuts: &Keymap) {
@@ -134,6 +149,7 @@ mod tests {
         let translate = |layout: &TextMap, name, shift, alt_gr, caps_lock| {
             let mut event = InputEvent {
                 keyboard: Some(KeyboardKey {
+                    device: 0,
                     name,
                     shift,
                     alt_gr,
@@ -206,6 +222,7 @@ mod tests {
         let translate = |name, alt_gr| {
             let mut ev = InputEvent {
                 keyboard: Some(KeyboardKey {
+                    device: 0,
                     name,
                     shift: false,
                     alt_gr,

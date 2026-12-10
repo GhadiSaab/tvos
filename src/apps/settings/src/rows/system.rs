@@ -247,7 +247,6 @@ impl Settings {
     /// Every remote, keyboard and controller read, and the TV's remote.
     pub(super) fn input_device_rows(&self, rows: &mut Rows) {
         use matte_input::{Bus, DeviceKind};
-        let layout = self.keyboard_layout().label();
 
         let cec = self.cec.as_ref().and_then(|c| c.adapter.as_ref());
         match &self.input_devices {
@@ -265,8 +264,9 @@ impl Settings {
             Some(devices) => {
                 let mut header = Some("DEVICES");
                 for d in devices {
+                    let layout = self.store.get().keyboard_layout_of(Some(&d.key));
                     let profile = match d.kind {
-                        DeviceKind::Keyboard => format!("Keyboard · {layout}"),
+                        DeviceKind::Keyboard => layout.label().to_string(),
                         DeviceKind::Gamepad => "Controller buttons".into(),
                         DeviceKind::Remote => "Remote buttons".into(),
                     };
@@ -282,7 +282,16 @@ impl Settings {
                         DeviceKind::Gamepad => "Game controller",
                         DeviceKind::Remote => "Remote",
                     };
-                    let r = rows.info(&d.name, profile);
+                    // A keyboard: OK picks its own layout (issue #93).
+                    let r = if d.kind == DeviceKind::Keyboard {
+                        rows.push(
+                            RowId::Choice(ChoiceKind::KeyboardLayoutOf(d.key.clone())),
+                            &d.name,
+                            profile,
+                        )
+                    } else {
+                        rows.info(&d.name, profile)
+                    };
                     if let Some(h) = header.take() {
                         r.header = h.into();
                     }
@@ -315,6 +324,6 @@ impl Settings {
             layout,
         );
         r.header = "KEYBOARD".into();
-        r.description = "For every physical keyboard, USB or Bluetooth.".into();
+        r.description = "For keyboards without their own, chosen under Devices.".into();
     }
 }
