@@ -1,0 +1,105 @@
+import { Theme } from "@matte/theme.slint";
+import { Glyph, Wordmark } from "@matte/components.slint";
+
+// The boot splash (issue #83): the first frame the UI ever draws, then a
+// short animation while the box starts. It draws the Matte lockup
+// (brand.slint) part by part:
+//
+// - The glyph rises into place and fades in (0 to 480 ms).
+// - The wordmark follows it (160 to 580 ms).
+// - The full stop, in the accent, drops onto the line with a small
+//   overshoot (from 520 ms), then breathes while the box keeps starting.
+// - A hairline under the lockup fills from the left, then sweeps on
+//   until Home is ready: the box is busy, not stuck.
+// - Leaving, the whole of it grows a touch and fades (`shown` false).
+//
+// With Reduce motion, everything is in place at once and only fades.
+export component Splash inherits Rectangle {
+    in property <bool> shown: true;
+
+    property <bool> still: Theme.reduce-motion;
+
+    background: Theme.ground;
+    opacity: root.shown ? 1 : 0;
+    visible: self.opacity > 0;
+    animate opacity { duration: Theme.screen-in; easing: Theme.ease; }
+
+    // Leaving: a touch bigger as it fades.
+    property <float> out-scale: root.shown || root.still ? 1.0 : 1.04;
+    animate out-scale { duration: Theme.screen-in; easing: Theme.ease; }
+
+    // The timeline, in ms since the UI started (the splash is its first
+    // screen). It runs only while the splash is up: animation-tick() keeps
+    // the UI redrawing. Still (Reduce motion): the end of the intro.
+    property <bool> live: root.visible && root.shown && !root.still;
+    property <float> t: root.live ? animation-tick() / 1ms : 100000;
+
+    // Each part's progress, 0 to 1, from its start over its duration.
+    property <float> glyph-p: clamp((root.t - 0) / 480, 0, 1);
+    property <float> word-p: clamp((root.t - 160) / 420, 0, 1);
+    property <float> dot-p: clamp((root.t - 520) / 520, 0, 1);
+    property <float> line-p: clamp((root.t - 640) / 700, 0, 1);
+    // Ease out (cubic), and ease out with a small overshoot (back).
+    property <float> glyph-e: 1 - pow(1 - root.glyph-p, 3);
+    property <float> word-e: 1 - pow(1 - root.word-p, 3);
+    property <float> line-e: 1 - pow(1 - root.line-p, 3);
+    property <float> dot-e: 1 + 2.2 * pow(root.dot-p - 1, 3) + 1.2 * pow(root.dot-p - 1, 2);
+
+    // Once the line is drawn: a breath of the full stop every 1.6 s and a
+    // sweep along the line.
+    property <float> phase: root.live && root.line-p >= 1 ? mod((root.t - 1340) / 1600, 1.0) : 0;
+    property <float> breath: 1.0 + 0.25 * max(0, sin(root.phase * 360deg));
+
+    // The lockup's geometry (brand.slint): `u` is a 24th of the x-height.
+    property <length> u: 64px / 24 * root.out-scale;
+
+    lockup := Rectangle {
+        width: 163.46 * root.u;
+        height: 33 * root.u;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+
+        Glyph {
+            x: -3.53 * root.u;
+            y: -6.81 * root.u + 24px * (1 - root.glyph-e);
+            size: 48.01 * root.u;
+            opacity: root.glyph-e;
+        }
+        word := Wordmark {
+            x: 50.96 * root.u;
+            y: 20px * (1 - root.word-e);
+            size: 24 * root.u;
+            dot: false;
+            opacity: root.word-e;
+        }
+        // The full stop, where the wordmark draws it.
+        Rectangle {
+            property <length> side: 5.25 * root.u * root.breath;
+            x: word.x + 107.25 * root.u + (5.25 * root.u - self.side) / 2;
+            y: 27.75 * root.u - 90px * (1 - root.dot-e) + (5.25 * root.u - self.side) / 2;
+            width: self.side;
+            height: self.side;
+            border-radius: 1.31 * root.u * root.breath;
+            background: Theme.accent;
+            opacity: clamp(root.dot-p * 2.5, 0, 1);
+        }
+        // The hairline: drawn to its full width, then a brighter part
+        // sweeps along it while the box starts.
+        Rectangle {
+            property <length> full: parent.width;
+            x: 0;
+            y: parent.height + 36px;
+            width: self.full * root.line-e;
+            height: 2px;
+            border-radius: 1px;
+            background: Theme.text.with-alpha(0.14);
+            clip: true;
+            if root.live && root.line-p >= 1: Rectangle {
+                width: parent.full * 0.3;
+                x: -self.width + (parent.full + self.width) * root.phase;
+                height: parent.height;
+                background: @linear-gradient(90deg, Theme.accent.with-alpha(0) 0%, Theme.accent 50%, Theme.accent.with-alpha(0) 100%);
+            }
+        }
+    }
+}

@@ -3,12 +3,13 @@
 
 import { Theme, Icons } from "@matte/theme.slint";
 import { FeaturedItem, AppEntry, HomeRow, HomeCard, NotificationRow, InfoRow, PanelRow, BarSegment, QuickTileData, DialogOption, ChoiceRow, KeyCap, LiveRow } from "types.slint";
-import { Icon, Toast, DialogButton, VolumeBar, ActivityIndicator, Lockup } from "@matte/components.slint";
+import { Icon, Toast, DialogButton, VolumeBar, ActivityIndicator } from "@matte/components.slint";
 import { HomeScreen } from "home.slint";
 import { AllAppsScreen } from "allapps.slint";
 import { QuickSettingsPanel } from "quick.slint";
 import { PlayerScreen } from "player.slint";
 import { KeyboardScreen } from "keyboard.slint";
+import { Splash } from "splash.slint";
 
 export { FeaturedItem, AppEntry, HomeRow, HomeCard, NotificationRow, InfoRow, PanelRow, BarSegment, QuickTileData, DialogOption, ChoiceRow, KeyCap, LiveRow, Icons }
 
@@ -489,18 +490,9 @@ export component AppWindow inherits Window {
             }
         }
 
-        // Boot splash: the first frame the UI ever draws.
-        Rectangle {
-            background: Theme.ground;
-            opacity: root.screen == 0 ? 1 : 0;
-            visible: self.opacity > 0;
-            animate opacity { duration: Theme.screen-in; easing: Theme.ease; }
-            // The lockup: the stone, then the word.
-            Lockup {
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                size: 64px;
-            }
+        // Boot splash: the first frame the UI ever draws (splash.slint).
+        Splash {
+            shown: root.screen == 0;
         }
 
         if root.ui-fps >= 0: Rectangle {
