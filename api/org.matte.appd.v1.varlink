@@ -57,6 +57,18 @@ method Changes() -> (id: string)
 # The keys of a repository changed (the App Store refreshed it).
 method SetRepositoryKeys(repository: string, text: string) -> ()
 
+# Sign-ins for private repositories and registries (issue #103): a user
+# name and a password or token for a host. Kept by appd for root only;
+# never read back. A github.com sign-in also opens raw.githubusercontent.com,
+# api.github.com and ghcr.io (an empty user name: a token).
+type Credential (host: string, username: string)
+method SetCredential(host: string, username: string, secret: string) -> ()
+method RemoveCredential(host: string) -> ()
+method Credentials() -> (hosts: []Credential)
+# The Authorization header for an https URL on a host signed in to (the App
+# Store fetching a private repository's file), or none.
+method Authorization(url: string) -> (header: ?string)
+
 error NoSuchApp (id: string)
 error NotVerified (reason: string)
 error InstallFailed (reason: string)

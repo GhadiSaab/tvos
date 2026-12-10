@@ -2,6 +2,9 @@
 //!
 //! ```text
 //! matte-appctl inspect <ref> [--repo <matte-repo.toml>] [--insecure <host>]...
+//! matte-appctl login <host> [<user>]    (password or token on stdin)
+//! matte-appctl logout <host>
+//! matte-appctl accounts
 //! matte-appctl keygen <dir>                                   (signing)
 //! matte-appctl pack <manifest.json> <payload-dir> <oci-dir> --tag <t>
 //!                  [--key <key.pem>] [--reference <ref>] [--tag-signature]
@@ -26,6 +29,9 @@ fn usage() -> ExitCode {
          matte-appctl install <ref> [--repo <file>] [--insecure <host>]...\n  \
          matte-appctl uninstall|clear-data|launch|stop|rollback <id>\n  \
          matte-appctl list\n  \
+         matte-appctl login <host> [<user>]   (password or token on stdin)\n  \
+         matte-appctl logout <host>\n  \
+         matte-appctl accounts\n  \
          matte-appctl logs <id>"
     );
     ExitCode::from(2)
@@ -225,7 +231,9 @@ fn main() -> ExitCode {
         #[cfg(feature = "signing")]
         "pack" => pack(&o),
         "install" | "uninstall" | "clear-data" | "launch" | "stop" | "rollback" | "list"
-        | "logs" => daemon::run(cmd, &o.positional, o.repo.as_deref(), &o.insecure),
+        | "logs" | "login" | "logout" | "accounts" => {
+            daemon::run(cmd, &o.positional, o.repo.as_deref(), &o.insecure)
+        }
         _ => return usage(),
     };
     match r {

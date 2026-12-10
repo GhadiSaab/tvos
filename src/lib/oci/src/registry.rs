@@ -1,6 +1,7 @@
 //! A registry, through `oci-client` (the distribution protocol and its
-//! token auth), anonymous: apps are public. One current-thread runtime per
-//! [`Registry`], so callers stay blocking.
+//! token auth): anonymous, or signed in with a [`Login`] for a private
+//! registry (issue #103). One current-thread runtime per [`Registry`], so
+//! callers stay blocking.
 
 use super::*;
 use futures_util::StreamExt;
@@ -17,11 +18,22 @@ const ACCEPT: &[&str] = &[OCI_MANIFEST, OCI_INDEX];
 pub struct Registry {
     reference: Reference,
     client: Client,
+    auth: RegistryAuth,
     rt: tokio::runtime::Runtime,
 }
 
 impl Registry {
     pub fn new(reference: &str, insecure: &[String]) -> Result<Self, Error> {
+        Self::with_login(reference, insecure, None)
+    }
+
+    /// The same, signed in to the registry with `login` (its user name and
+    /// password or token: HTTP basic, exchanged for the registry's token).
+    pub fn with_login(
+        reference: &str,
+        insecure: &[String],
+        login: Option<&Login>,
+    ) -> Result<Self, Error> {
         let reference: Reference = reference
             .parse()
             .map_err(|e: oci_client::ParseError| Error::Reference(e.to_string()))?;
@@ -45,9 +57,14 @@ impl Registry {
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?;
+        let auth = match login {
+            Some(l) => RegistryAuth::Basic(l.username.clone(), l.secret.clone()),
+            None => RegistryAuth::Anonymous,
+        };
         Ok(Self {
             reference,
             client,
+            auth,
             rt,
         })
     }
@@ -86,10 +103,7 @@ impl Registry {
     fn pull_raw(&self, r: &Reference, expect: Option<&str>) -> Result<Fetched, Error> {
         let (bytes, _server_digest) = self
             .rt
-            .block_on(
-                self.client
-                    .pull_manifest_raw(r, &RegistryAuth::Anonymous, ACCEPT),
-            )
+            .block_on(self.client.pull_manifest_raw(r, &self.auth, ACCEPT))
             .map_err(map_err)?;
         fetched(bytes.to_vec(), expect)
     }
@@ -175,6 +189,14 @@ impl Source for Registry {
         artifact_type: &str,
     ) -> Result<Option<Vec<String>>, Error> {
         let r = self.at_digest(digest);
+        // Signed in before anything else is asked (a manifest pull does it
+        // too): referrers and blobs carry the token it got.
+        if !matches!(self.auth, RegistryAuth::Anonymous) {
+            let _ = self.rt.block_on(
+                self.client
+                    .store_auth_if_needed(r.resolve_registry(), &self.auth),
+            );
+        }
         match self
             .rt
             .block_on(self.client.pull_referrers(&r, Some(artifact_type)))

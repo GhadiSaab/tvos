@@ -36,7 +36,7 @@ impl Cache {
             .ok()
             .filter(|_| path.exists());
         let client = Client::new(Duration::from_secs(10), Duration::from_secs(30));
-        match client.get_cached(url, &Vec::new(), limit, tag.as_deref()) {
+        match client.get_cached(url, &authorization(url), limit, tag.as_deref()) {
             Ok(Fetched::NotModified) => std::fs::read(&path).map_err(|e| e.to_string()),
             Ok(Fetched::Body { bytes, etag, .. }) => {
                 let _ = std::fs::create_dir_all(&self.dir);
@@ -73,4 +73,21 @@ pub fn picture(
     Ok(matte_picture::rgba_buffer(&matte_picture::cover_rgba(
         &img, px,
     )))
+}
+
+/// The sign-in appd keeps for `url`'s host, as a header (issue #103): a
+/// private repository's file. None without appd (headless runs, tests).
+fn authorization(url: &str) -> matte_http::Headers {
+    use matte_api::appd;
+    match appd::call::<_, appd::AuthorizationReply>(
+        appd::AUTHORIZATION,
+        &appd::Url { url: url.into() },
+    ) {
+        Ok(appd::AuthorizationReply { header: Some(h) }) => vec![("Authorization".into(), h)],
+        Ok(_) => Vec::new(),
+        Err(e) => {
+            log::debug!("store: no sign-in for {url}: {}", appd::reason(&e));
+            Vec::new()
+        }
+    }
 }

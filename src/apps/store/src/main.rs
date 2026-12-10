@@ -110,6 +110,17 @@ enum Screen {
     Repositories,
 }
 
+/// What the system keyboard is asked for.
+#[derive(Debug, Clone, PartialEq)]
+enum Ask {
+    Repository,
+    /// Signing in to a registry or GitHub: its host, then the user name,
+    /// then the password or token.
+    Host,
+    User(String),
+    Secret(String, String),
+}
+
 /// An app's latest release, being looked up or as it was.
 #[derive(Debug, Clone, PartialEq)]
 enum Lookup {
@@ -223,8 +234,12 @@ struct Store {
     row: usize,
     /// Remove was pressed once: OK again does it.
     confirm: bool,
-    /// The system keyboard's request, while it is open.
+    /// The system keyboard's request, while it is open, and what for.
     asking: Option<u32>,
+    ask_for: Ask,
+    /// Sign-ins appd keeps (issue #103): host and user name, never the
+    /// secret. Read when Repositories opens.
+    accounts: Vec<(String, String)>,
     /// "Remove <app>?" is open, with Cancel (0) or Remove (1) focused.
     dialog: Option<usize>,
     job: Option<Job>,
@@ -351,6 +366,8 @@ fn main() {
         row: 0,
         confirm: false,
         asking: None,
+        ask_for: Ask::Repository,
+        accounts: Vec::new(),
         dialog: None,
         job: None,
         m_cards,
@@ -840,8 +857,9 @@ impl Store {
             }
             Event::TextEntered { id, text } if Some(id) == self.asking => {
                 self.asking = None;
+                let what = std::mem::replace(&mut self.ask_for, Ask::Repository);
                 if let Some(t) = text {
-                    self.add_repo(&t);
+                    self.signing_in(what, t);
                 }
             }
             Event::Preferences(p) => {
@@ -950,11 +968,16 @@ impl Store {
                 }
             }
             Screen::Repositories => {
-                let n = self.repos.len() + 1;
+                // The repositories, the sign-ins, then Add a repository and
+                // Sign in.
+                let (r, a) = (self.repos.len(), self.accounts.len());
+                let n = r + a + 2;
                 match action {
                     Action::Up if self.row > 0 => self.row -= 1,
                     Action::Down if self.row + 1 < n => self.row += 1,
-                    Action::Ok if self.row == self.repos.len() => self.ask(),
+                    Action::Ok if self.row == r + a => self.ask(),
+                    Action::Ok if self.row == r + a + 1 => self.ask_sign_in(Ask::Host),
+                    Action::Ok if self.row >= r => self.sign_out(self.row - r),
                     Action::Ok => self.remove_repo(self.row),
                     Action::Back => self.screen = Screen::Grid,
                     _ => {}
@@ -1016,12 +1039,135 @@ impl Store {
             Item::Repositories => {
                 self.row = 0;
                 self.screen = Screen::Repositories;
+                self.read_accounts();
             }
         }
     }
 
+    /// The sign-ins appd keeps, read again (on a thread: appd may be slow).
+    fn read_accounts(&mut self) {
+        if matte_app::headless() {
+            return;
+        }
+        spawn("accounts", || {
+            use matte_api::appd;
+            let r = appd::call::<_, appd::CredentialsReply>(appd::CREDENTIALS, &matte_api::Empty {});
+            later(move |s| match r {
+                Ok(r) => {
+                    s.accounts = r.hosts.into_iter().map(|c| (c.host, c.username)).collect();
+                }
+                Err(e) => log::warn!("store: sign-ins: {}", appd::reason(&e)),
+            });
+        });
+    }
+
+    /// The system keyboard, for the next part of a sign-in.
+    fn ask_sign_in(&mut self, what: Ask) {
+        let (title, subtitle, secret, min_len, layout, done) = match &what {
+            Ask::Host => (
+                "Sign in".to_string(),
+                "Where: github.com for private GitHub repositories and their packages, or a registry such as registry.example.org".to_string(),
+                false,
+                3,
+                TextLayout::Address,
+                "Next",
+            ),
+            Ask::User(host) => (
+                "User name".into(),
+                format!("For {host}. Empty with a GitHub token."),
+                false,
+                0,
+                TextLayout::Address,
+                "Next",
+            ),
+            Ask::Secret(host, _) => (
+                "Password or token".into(),
+                format!("For {host}. A GitHub token needs read access to the repository and its packages."),
+                true,
+                1,
+                TextLayout::Text,
+                "Sign in",
+            ),
+            Ask::Repository => return self.ask(),
+        };
+        self.ask_for = what;
+        self.asking = Some(self.app.text_input(TextRequest {
+            title,
+            subtitle,
+            secret,
+            min_len,
+            max_len: 4096,
+            done_label: done.into(),
+            layout,
+            ..Default::default()
+        }));
+    }
+
+    /// The keyboard gave the next part of a sign-in (None: it was left).
+    fn signing_in(&mut self, what: Ask, text: String) {
+        match what {
+            Ask::Host => self.ask_sign_in(Ask::User(text.trim().to_string())),
+            Ask::User(host) => self.ask_sign_in(Ask::Secret(host, text.trim().to_string())),
+            Ask::Secret(host, user) => {
+                let name = host.clone();
+                spawn("sign in", move || {
+                    use matte_api::appd;
+                    let r = appd::call::<_, matte_api::Empty>(
+                        appd::SET_CREDENTIAL,
+                        &appd::SetCredential {
+                            host,
+                            username: user,
+                            secret: text,
+                        },
+                    );
+                    later(move |s| {
+                        match r {
+                            Ok(_) => s.app.flash(format!("Signed in to {name}"), Tone::Success),
+                            Err(e) => s.app.flash(appd::reason(&e), Tone::Warning),
+                        }
+                        s.read_accounts();
+                        // Repositories that couldn't be read may be private.
+                        for i in 0..s.repos.len() {
+                            if s.repos[i].error.is_some() {
+                                s.refresh(i);
+                            }
+                        }
+                    });
+                });
+            }
+            Ask::Repository => self.add_repo(&text),
+        }
+    }
+
+    /// OK on a sign-in: OK again forgets it.
+    fn sign_out(&mut self, i: usize) {
+        let Some((host, _)) = self.accounts.get(i).cloned() else {
+            return;
+        };
+        if !self.confirm {
+            self.confirm = true;
+            return;
+        }
+        self.confirm = false;
+        spawn("sign out", move || {
+            use matte_api::appd;
+            let r = appd::call::<_, matte_api::Empty>(
+                appd::REMOVE_CREDENTIAL,
+                &appd::Host { host: host.clone() },
+            );
+            later(move |s| {
+                match r {
+                    Ok(_) => s.app.flash(format!("Signed out of {host}"), Tone::Success),
+                    Err(e) => s.app.flash(appd::reason(&e), Tone::Warning),
+                }
+                s.read_accounts();
+            });
+        });
+    }
+
     /// Open the system keyboard for a repository.
     fn ask(&mut self) {
+        self.ask_for = Ask::Repository;
         self.asking = Some(self.app.text_input(TextRequest {
             title: "Add a repository".into(),
             subtitle:
@@ -1083,7 +1229,7 @@ impl Store {
     fn clamp(&mut self) {
         self.focus = self.focus.min(self.items().len().saturating_sub(1));
         self.button = self.button.min(self.actions().len().saturating_sub(1));
-        self.row = self.row.min(self.repos.len());
+        self.row = self.row.min(self.repos.len() + self.accounts.len() + 1);
     }
 
     /// A page's button.
@@ -1484,9 +1630,36 @@ impl Store {
                     busy: r.loading,
                 }
             })
+            .chain(self.accounts.iter().enumerate().map(|(i, (host, user))| {
+                let row = self.repos.len() + i;
+                RepoRow {
+                    title: if self.confirm && self.row == row {
+                        format!("Sign out of {host}? OK again")
+                    } else {
+                        format!("{host}  ·  signed in")
+                    }
+                    .into(),
+                    detail: if user.is_empty() {
+                        "With a token".to_string()
+                    } else {
+                        format!("As {user}")
+                    }
+                    .into(),
+                    tone: 0,
+                    add: false,
+                    busy: false,
+                }
+            }))
             .chain(std::iter::once(RepoRow {
                 title: "Add a repository".into(),
                 detail: "owner/repository on GitHub, or an https link to a matte-repo.toml".into(),
+                tone: 0,
+                add: true,
+                busy: false,
+            }))
+            .chain(std::iter::once(RepoRow {
+                title: "Sign in".into(),
+                detail: "For private repositories and registries".into(),
                 tone: 0,
                 add: true,
                 busy: false,

@@ -126,6 +126,41 @@ pub trait Source {
 /// `insecure` allows plain HTTP for these registry hosts (local test
 /// registries).
 pub fn open(reference: &str, insecure: &[String]) -> Result<Box<dyn Source>, Error> {
+    open_with(reference, insecure, None)
+}
+
+/// A user name and a password or token for a registry (issue #103).
+#[derive(Clone, PartialEq, Eq)]
+pub struct Login {
+    pub username: String,
+    pub secret: String,
+}
+
+impl std::fmt::Debug for Login {
+    // Never the secret, in logs or panics.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Login({}, ***)", self.username)
+    }
+}
+
+/// The registry host a reference points to ("ghcr.io"), or None for a
+/// layout on disk.
+pub fn registry_host(reference: &str) -> Option<String> {
+    if reference.starts_with("oci:") {
+        return None;
+    }
+    reference
+        .parse::<oci_client::Reference>()
+        .ok()
+        .map(|r| r.registry().to_string())
+}
+
+/// [`open`], signed in to the registry with `login` when given.
+pub fn open_with(
+    reference: &str,
+    insecure: &[String],
+    login: Option<&Login>,
+) -> Result<Box<dyn Source>, Error> {
     if let Some(rest) = reference.strip_prefix("oci:") {
         let (dir, tag) = match rest.rsplit_once(':') {
             Some((d, t)) if !t.contains('/') => (d, t),
@@ -133,7 +168,7 @@ pub fn open(reference: &str, insecure: &[String]) -> Result<Box<dyn Source>, Err
         };
         return Ok(Box::new(Layout::open(dir.as_ref(), tag)?));
     }
-    Ok(Box::new(Registry::new(reference, insecure)?))
+    Ok(Box::new(Registry::with_login(reference, insecure, login)?))
 }
 
 /// Writes into `out` while hashing and counting, then checks both.

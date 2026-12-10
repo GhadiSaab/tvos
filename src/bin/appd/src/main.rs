@@ -8,6 +8,7 @@
 //! matte-appd --unpack <mkfs.erofs>        (the unpack worker, started by appd)
 //! ```
 
+mod credentials;
 mod keys;
 mod runner;
 mod server;
@@ -136,6 +137,9 @@ fn main() {
     let appd = Arc::new(server::Appd {
         store: Mutex::new(store),
         keys: Mutex::new(keys::Keys::load(&a.root.join("keys.json"))),
+        credentials: Mutex::new(credentials::Credentials::load(
+            &a.root.join("credentials.json"),
+        )),
         runner: Arc::new(runner::Runner {
             crun: a.crun.clone(),
             run_root: a.run.clone(),

@@ -505,6 +505,41 @@ fn appd_matches_its_idl() {
         &Empty {},
     );
     check_method(&i, CHANGES, &Empty {}, &Id { id: "a".into() });
+    check_method(
+        &i,
+        SET_CREDENTIAL,
+        &SetCredential {
+            host: "ghcr.io".into(),
+            username: "u".into(),
+            secret: "s".into(),
+        },
+        &Empty {},
+    );
+    let host = Host {
+        host: "ghcr.io".into(),
+    };
+    check_method(&i, REMOVE_CREDENTIAL, &host, &Empty {});
+    let cred = Credential {
+        host: "ghcr.io".into(),
+        username: "u".into(),
+    };
+    assert_eq!(keys(&cred), set(i.type_fields("Credential").unwrap()));
+    check_method(
+        &i,
+        CREDENTIALS,
+        &Empty {},
+        &CredentialsReply { hosts: vec![cred] },
+    );
+    check_method(
+        &i,
+        AUTHORIZATION,
+        &Url {
+            url: "https://x/".into(),
+        },
+        &AuthorizationReply {
+            header: Some("token t".into()),
+        },
+    );
     for e in [
         ERROR_NO_SUCH_APP,
         ERROR_NOT_VERIFIED,
@@ -516,7 +551,7 @@ fn appd_matches_its_idl() {
     ] {
         check_error(&i, e);
     }
-    assert_eq!(i.methods.len(), 14);
+    assert_eq!(i.methods.len(), 18);
 }
 
 fn pair() -> (Connection, Connection) {

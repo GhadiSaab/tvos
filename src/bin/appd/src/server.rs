@@ -16,6 +16,8 @@ use matte_appstore::store::{Installed, Store};
 pub struct Appd {
     pub store: Mutex<Store>,
     pub keys: Mutex<Keys>,
+    /// Sign-ins for private repositories and registries (issue #103).
+    pub credentials: Mutex<crate::credentials::Credentials>,
     pub runner: Arc<Runner>,
     pub worker: Worker,
     /// Peers allowed: root, and appd's own uid (tests run unprivileged).
@@ -117,9 +119,20 @@ impl Appd {
         Ok(ListReply { apps })
     }
 
+    /// The artifact `reference` points to, signed in to its registry when
+    /// a sign-in was given for it.
+    fn open_source(&self, reference: &str) -> Result<Box<dyn matte_oci::Source>, Fault> {
+        let login = self
+            .credentials
+            .lock()
+            .map_err(|_| Fault::permission_denied())?
+            .login_for(reference);
+        matte_oci::open_with(reference, &[], login.as_ref())
+            .map_err(|e| fault(ERROR_INSTALL_FAILED, "reason", &e.to_string()))
+    }
+
     fn inspect(&self, reference: &str) -> Result<InspectReply, Fault> {
-        let mut src = matte_oci::open(reference, &[])
-            .map_err(|e| fault(ERROR_INSTALL_FAILED, "reason", &e.to_string()))?;
+        let mut src = self.open_source(reference)?;
         let keys = self.keys_for_install(reference);
         let h = matte_appstore::head::fetch(src.as_mut(), &keys).map_err(store_fault)?;
         Ok(InspectReply {
@@ -138,8 +151,7 @@ impl Appd {
         req: &Request,
         reference: &str,
     ) -> Result<InstallReply, Fault> {
-        let mut src = matte_oci::open(reference, &[])
-            .map_err(|e| fault(ERROR_INSTALL_FAILED, "reason", &e.to_string()))?;
+        let mut src = self.open_source(reference)?;
         let keys = self.keys_for_install(reference);
         let more = req.more;
         let mut progress = |done: u64, total: u64| {
@@ -500,6 +512,49 @@ pub fn serve(appd: Arc<Appd>, stream: UnixStream) {
                     keys.set(&p.repository, &p.text)
                         .map_err(|e| fault(ERROR_NOT_VERIFIED, "reason", &e))?;
                     rpc::reply(&mut c, &Empty {}, false, &[])
+                }
+                SET_CREDENTIAL => {
+                    let p: SetCredential = req.params()?;
+                    let mut cr = appd
+                        .credentials
+                        .lock()
+                        .map_err(|_| Fault::permission_denied())?;
+                    cr.set(&p.host, &p.username, &p.secret)
+                        .map_err(|e| fault(ERROR_UNSUPPORTED, "reason", &e))?;
+                    log::info!("signed in to {} (as {:?})", p.host, p.username);
+                    rpc::reply(&mut c, &Empty {}, false, &[])
+                }
+                REMOVE_CREDENTIAL => {
+                    let p: Host = req.params()?;
+                    let mut cr = appd
+                        .credentials
+                        .lock()
+                        .map_err(|_| Fault::permission_denied())?;
+                    cr.remove(&p.host)
+                        .map_err(|e| fault(ERROR_UNSUPPORTED, "reason", &e))?;
+                    log::info!("signed out of {}", p.host);
+                    rpc::reply(&mut c, &Empty {}, false, &[])
+                }
+                CREDENTIALS => {
+                    let cr = appd
+                        .credentials
+                        .lock()
+                        .map_err(|_| Fault::permission_denied())?;
+                    let hosts = cr
+                        .list()
+                        .into_iter()
+                        .map(|(host, username)| Credential { host, username })
+                        .collect();
+                    rpc::reply(&mut c, &CredentialsReply { hosts }, false, &[])
+                }
+                AUTHORIZATION => {
+                    let p: Url = req.params()?;
+                    let cr = appd
+                        .credentials
+                        .lock()
+                        .map_err(|_| Fault::permission_denied())?;
+                    let header = cr.authorization(&p.url);
+                    rpc::reply(&mut c, &AuthorizationReply { header }, false, &[])
                 }
                 m => return Err(Fault::method_not_found(m)),
             }

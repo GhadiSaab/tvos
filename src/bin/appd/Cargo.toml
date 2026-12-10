@@ -8,6 +8,7 @@ license.workspace = true
 
 [dependencies]
 serde.workspace = true
+base64 = "0.22"
 serde_json.workspace = true
 libc.workspace = true
 log.workspace = true

@@ -20,6 +20,10 @@ pub const RESUME: &str = "org.matte.appd.v1.Resume";
 pub const EXITS: &str = "org.matte.appd.v1.Exits";
 pub const CHANGES: &str = "org.matte.appd.v1.Changes";
 pub const SET_REPOSITORY_KEYS: &str = "org.matte.appd.v1.SetRepositoryKeys";
+pub const SET_CREDENTIAL: &str = "org.matte.appd.v1.SetCredential";
+pub const REMOVE_CREDENTIAL: &str = "org.matte.appd.v1.RemoveCredential";
+pub const CREDENTIALS: &str = "org.matte.appd.v1.Credentials";
+pub const AUTHORIZATION: &str = "org.matte.appd.v1.Authorization";
 
 pub const ERROR_NO_SUCH_APP: &str = "org.matte.appd.v1.NoSuchApp";
 pub const ERROR_NOT_VERIFIED: &str = "org.matte.appd.v1.NotVerified";
@@ -126,6 +130,63 @@ pub struct ExitReply {
 pub struct SetRepositoryKeys {
     pub repository: String,
     pub text: String,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetCredential {
+    pub host: String,
+    pub username: String,
+    pub secret: String,
+}
+
+impl std::fmt::Debug for SetCredential {
+    // Never the secret, in logs.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "SetCredential({}, {}, ***)", self.host, self.username)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Host {
+    pub host: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Credential {
+    pub host: String,
+    pub username: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CredentialsReply {
+    pub hosts: Vec<Credential>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Url {
+    pub url: String,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AuthorizationReply {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub header: Option<String>,
+}
+
+impl std::fmt::Debug for AuthorizationReply {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "AuthorizationReply({})",
+            if self.header.is_some() { "***" } else { "none" }
+        )
+    }
 }
 
 /// One call to appd on [`crate::APPD_SOCKET`], on its own connection (the

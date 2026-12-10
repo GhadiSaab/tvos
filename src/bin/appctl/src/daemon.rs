@@ -60,6 +60,52 @@ pub fn run(
         }
     };
     match cmd {
+        // A sign-in for a private registry or GitHub (issue #103): the
+        // secret is read from standard input, never from the arguments
+        // (they show in `ps` and shell history).
+        "login" => {
+            let (host, username) = match args {
+                [h] => (h.clone(), String::new()),
+                [h, u] => (h.clone(), u.clone()),
+                _ => return Err("login takes a host and, but for a token, a user name".into()),
+            };
+            eprintln!("password or token for {host}, then Enter:");
+            let mut secret = String::new();
+            std::io::stdin()
+                .read_line(&mut secret)
+                .map_err(|e| e.to_string())?;
+            let secret = secret.trim_end_matches(['\r', '\n']).to_string();
+            rpc::call::<_, Empty>(
+                &mut c,
+                SET_CREDENTIAL,
+                &SetCredential {
+                    host,
+                    username,
+                    secret,
+                },
+                &[],
+            )
+            .map_err(err)?;
+        }
+        "logout" => {
+            rpc::call::<_, Empty>(&mut c, REMOVE_CREDENTIAL, &Host { host: one()? }, &[])
+                .map_err(err)?;
+        }
+        "accounts" => {
+            let r: Reply<CredentialsReply> =
+                rpc::call(&mut c, CREDENTIALS, &Empty {}, &[]).map_err(err)?;
+            for a in &r.parameters.hosts {
+                println!(
+                    "{:<32} {}",
+                    a.host,
+                    if a.username.is_empty() {
+                        "(token)"
+                    } else {
+                        &a.username
+                    }
+                );
+            }
+        }
         "list" => {
             let r: Reply<ListReply> = rpc::call(&mut c, LIST, &Empty {}, &[]).map_err(err)?;
             for a in &r.parameters.apps {
