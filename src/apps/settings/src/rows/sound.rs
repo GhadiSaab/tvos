@@ -114,9 +114,9 @@ impl Settings {
         let mut rows = Rows::default();
         if list.is_empty() {
             rows.info("No audio device", "").description = if disabled.is_empty() {
-                "Connect a TV or AV receiver over HDMI, or a USB headset or DAC. Each one keeps its own settings."
+                "Connect a TV, receiver, headset or DAC."
             } else {
-                "Every device here is disabled. Connect another one, or use a disabled one again."
+                "All of them are disabled."
             }
             .into();
         } else {
@@ -313,8 +313,7 @@ impl Settings {
             "Audio delay",
             delay_label(dev.delay_ms),
         )
-        .description =
-            "Lip sync for this device: sound later (+) or earlier (−) than the picture.".into();
+        .description = "Sound later (+) or earlier (−), for lip sync.".into();
 
         // PCM, for a device that gets decoded sound only: what it gets.
         // From the saved settings, so a change shows at once.
@@ -354,7 +353,7 @@ impl Settings {
             Some(_) => {
                 let r = rows.info("Passthrough", "None");
                 r.header = "PASSTHROUGH".into();
-                r.description = "This device decodes no compressed formats that audio-formats.toml allows: everything is decoded here.".into();
+                r.description = "Everything is decoded here.".into();
             }
             None => {
                 let r = rows.info("Passthrough", "Shown when connected");
@@ -365,14 +364,12 @@ impl Settings {
 
         let r = if dev.disabled {
             let r = rows.push(RowId::DeviceEnabled, "Use this device again", "");
-            r.description =
-                "Disabled: sound never goes here, and it's hidden from Sound and Quick settings."
-                    .into();
+            r.description = "Disabled: never used, hidden elsewhere.".into();
             r
         } else {
             let r = rows.push(RowId::DeviceEnabled, "Disable this device", "");
             r.tone = tone::DANGER;
-            r.description = "Sound never goes here, and it's hidden from Sound and Quick settings. Kept in Sound > Disabled devices.".into();
+            r.description = "Never used, hidden elsewhere.".into();
             r
         };
         r.header = " ".into();
@@ -380,8 +377,7 @@ impl Settings {
         let r = rows.push(RowId::DeviceForget, "Forget this device", "");
         r.kind = kind::ACTION;
         r.tone = tone::DANGER;
-        r.description =
-            "Removes its settings. It starts with the defaults when it's plugged in again.".into();
+        r.description = "Back to defaults next time it's plugged in.".into();
         rows.finish()
     }
 

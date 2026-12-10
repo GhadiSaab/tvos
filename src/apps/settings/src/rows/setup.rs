@@ -28,7 +28,7 @@ impl Settings {
         match step {
             Step::Welcome => {
                 next.label = "Start".into();
-                next.description = "A few questions: the network, your time zone, the TV. All of it stays in Settings, to change later.".into();
+                next.description = "A few questions. Change any later in Settings.".into();
                 let powered = self
                     .bt
                     .as_ref()
@@ -37,7 +37,7 @@ impl Settings {
                 if powered && self.store.get().bluetooth_enabled {
                     let r = rows.push(RowId::BtPairPage, "Pair a Bluetooth remote", "Optional");
                     r.icon = icon("bluetooth", &ui);
-                    r.description = "Only for a Bluetooth remote, controller or keyboard. The TV's remote and USB devices need nothing.".into();
+                    r.description = "USB and the TV's remote need nothing.".into();
                 }
             }
             Step::Network => {
@@ -51,14 +51,14 @@ impl Settings {
                         next.value = format!("Connected using {using}").into();
                         next.tone = tone::SUCCESS;
                         next.description = if how == "Ethernet" && !self.store.get().wifi_enabled {
-                            "Wi-Fi is off: the cable does the work. Turn it on below to join a network too.".into()
+                            "Wi-Fi is off: the cable does the work.".into()
                         } else {
                             format!("The box is online through {how}.").into()
                         };
                     }
                     None => {
                         next.label = "Skip for now".into();
-                        next.description = "Files from drives and discs play without a network. Settings > Network & internet when you want one.".into();
+                        next.description = "Drives and discs play without one.".into();
                     }
                 }
                 // Not a VPN yet: Settings has it, for later.
@@ -103,7 +103,7 @@ impl Settings {
                 rows.take(self.display_rows(), |id| *id == RowId::TakeOverInput);
                 if let Some(r) = rows.rows.get_mut(n) {
                     r.header = "TV".into();
-                    r.description = "When the box wakes, also switch the TV to this input. Off, the box never takes the TV away from what someone else is watching.".into();
+                    r.description = "Waking the box also switches the TV to it.".into();
                 }
             }
             Step::Sound => {

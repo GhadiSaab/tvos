@@ -854,7 +854,7 @@ impl Tv {
         } else if self.providers.iter().any(|(id, _)| id == IPTV) {
             (
                 true,
-                "No channels yet. Add a playlist of channels in IPTV, or install a channel app from the App Store.".into(),
+                "No channels yet. Add some in IPTV or the App Store.".into(),
                 "Open IPTV".into(),
             )
         } else {

@@ -42,7 +42,8 @@ fn settings_focused_row_is_white() {
     // Third row (HDR, under the VIDEO header), focused: white fill. Rows
     // show their descriptions whether focused or not, so the rows above it
     // are taller.
-    assert_eq!(pixel(&p, 1200, 580), [0xFF, 0xFF, 0xFF]);
+    // (Right of its description, which ends before x = 1300.)
+    assert_eq!(pixel(&p, 1450, 580), [0xFF, 0xFF, 0xFF]);
     // Idle rows keep surface-2.
     assert_eq!(pixel(&p, 1200, 288), [0x21, 0x1F, 0x1D]);
 }

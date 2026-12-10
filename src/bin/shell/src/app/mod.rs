@@ -730,7 +730,7 @@ impl Shell {
         match kind {
             DialogKind::Power => (
                 "Power".into(),
-                "Sleep turns the screen off and keeps the box ready. Restart takes about ten seconds.".into(),
+                "".into(),
                 vec![
                     opt("Sleep".into(), false),
                     opt("Restart".into(), false),
@@ -738,13 +738,24 @@ impl Shell {
                     opt("Cancel".into(), false),
                 ],
             ),
-            DialogKind::AppOptions { from_home, on_home } => self.app_options_content(from_home, on_home),
+            DialogKind::AppOptions { from_home, on_home } => {
+                self.app_options_content(from_home, on_home)
+            }
             DialogKind::ConfirmMode => {
-                let Some(c) = &self.mode_confirm else { return (String::new(), String::new(), vec![]) };
-                let left = c.deadline.saturating_duration_since(Instant::now()).as_secs_f32().ceil() as u32;
+                let Some(c) = &self.mode_confirm else {
+                    return (String::new(), String::new(), vec![]);
+                };
+                let left = c
+                    .deadline
+                    .saturating_duration_since(Instant::now())
+                    .as_secs_f32()
+                    .ceil() as u32;
                 (
                     format!("Keep {}?", mode_change_label(c.previous, c.new_mode)),
-                    format!("Going back to {} in {left} s.", mode_change_label(c.new_mode, c.previous)),
+                    format!(
+                        "Going back to {} in {left} s.",
+                        mode_change_label(c.new_mode, c.previous)
+                    ),
                     vec![opt("Keep".into(), false), opt("Go back".into(), false)],
                 )
             }
@@ -754,7 +765,10 @@ impl Shell {
                     "Going to sleep in {} s. The TV turns off too.",
                     self.sleep_timer_seconds_left()
                 ),
-                vec![opt("Keep watching".into(), false), opt("Sleep now".into(), false)],
+                vec![
+                    opt("Keep watching".into(), false),
+                    opt("Sleep now".into(), false),
+                ],
             ),
         }
     }

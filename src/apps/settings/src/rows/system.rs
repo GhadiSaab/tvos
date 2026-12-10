@@ -171,9 +171,7 @@ impl Settings {
             if list.is_empty() {
                 let r = rows.info("None installed", "");
                 r.header = header.into();
-                r.description =
-                    "Apps put in /data/apps show here, each in its own folder with its app.toml."
-                        .into();
+                r.description = "Apps in /data/apps show here.".into();
                 continue;
             }
             for (n, a) in list.iter().enumerate() {
@@ -259,7 +257,7 @@ impl Settings {
             Some(devices) if devices.is_empty() && cec.is_none() => {
                 let r = rows.info("No devices", "");
                 r.header = "DEVICES".into();
-                r.description = "Plug in a USB remote, keyboard or controller, or pair one with Bluetooth above.".into();
+                r.description = "Plug one in, or pair one above.".into();
             }
             Some(devices) => {
                 let mut header = Some("DEVICES");
@@ -313,10 +311,9 @@ impl Settings {
         let layout = self.keyboard_layout().label();
         let r = rows.info("Remotes", "Remote buttons");
         r.header = "BUTTONS".into();
-        r.description = "Navigation and media buttons, from policy/keymaps/evdev.toml. USB remotes work as soon as they're plugged in.".into();
+        r.description = "From policy/keymaps/evdev.toml.".into();
         let r = rows.info("Game controllers", "Controller buttons");
-        r.description =
-            "D-pad, hat and left stick move; buttons from policy/keymaps/gamepad.toml.".into();
+        r.description = "From policy/keymaps/gamepad.toml.".into();
 
         let r = rows.push(
             RowId::Choice(ChoiceKind::KeyboardLayout),

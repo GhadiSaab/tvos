@@ -164,7 +164,7 @@ impl Settings {
                 .map(|r| std::mem::take(&mut r.description).to_string())
                 .unwrap_or_default()
         } else if self.bt_page == Some(BtPage::Pair) {
-            "Put the remote or controller in pairing mode: it shows up here. OK pairs it.".into()
+            "Put it in pairing mode, then OK.".into()
         } else if matches!(self.system_pages.last(), Some(SystemPage::Region(_))) {
             "The city whose time you keep.".into()
         } else {

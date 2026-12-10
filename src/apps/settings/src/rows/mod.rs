@@ -134,11 +134,11 @@ fn bt_device_icon(d: &BtDevice, ui: &SettingsWindow) -> SharedString {
 /// What a Bluetooth codec is, for the Codec choice.
 pub(super) fn codec_description(codec: &str) -> &'static str {
     match codec.to_ascii_lowercase().as_str() {
-        "sbc" => "Every Bluetooth device takes it. The most delay and the lowest quality.",
+        "sbc" => "Every device takes it. Most delay, lowest quality.",
         "aac" => "Apple's headphones and many others. Better than SBC at the same rate.",
         "aptx" => "Qualcomm-based headphones. Close to CD quality, less delay than SBC.",
         "aptx-hd" => "aptX at 24 bits, for headphones that take it.",
-        "ldac" => "Sony's codec, up to 990 kbps. The rate is set in bluetooth.toml (ldac_quality).",
+        "ldac" => "Sony's, up to 990 kbps.",
         "faststream" => "Low delay (some gaming headsets), about SBC's quality.",
         "opus" => "Opus, for the few devices that take it.",
         _ => "A codec this device and the box both take.",
@@ -147,18 +147,20 @@ pub(super) fn codec_description(codec: &str) -> &'static str {
 
 pub(super) fn surround_description(m: SurroundMode) -> &'static str {
     match m {
-        SurroundMode::Auto => "Passes through the formats this device decodes and that are on below, decodes the rest.",
-        SurroundMode::Pcm => "Decodes everything here and sends multichannel PCM. Never a bitstream.",
+        SurroundMode::Auto => "Passes through what it decodes.",
+        SurroundMode::Pcm => {
+            "Decodes everything here and sends multichannel PCM. Never a bitstream."
+        }
         SurroundMode::Stereo => "Decodes everything to two channels.",
     }
 }
 
 pub(super) fn tone_mapping_description(t: ToneMapping) -> &'static str {
     match t {
-        ToneMapping::Natural => "HDR video as mastered in the shadows and mid-tones, highlights rolled off smoothly (BT.2390).",
-        ToneMapping::Bright => "Lifts the whole HDR picture, for a bright room. Highlights are compressed more.",
+        ToneMapping::Natural => "As mastered, highlights rolled off.",
+        ToneMapping::Bright => "Brighter, for a bright room.",
         ToneMapping::Filmic => "A film-like curve for HDR video: deeper shadows, soft highlights.",
-        ToneMapping::Reference => "HDR video exactly as mastered up to diffuse white; brighter highlights are clipped.",
+        ToneMapping::Reference => "Exact, highlights clipped.",
     }
 }
 
@@ -709,7 +711,7 @@ impl Settings {
                     "Background",
                     background,
                 );
-                r.description = "Text subtitles, from the next title you play. Picture subtitles (DVDs, Blu-rays) keep their own look.".into();
+                r.description = "From the next title. Not disc subtitles.".into();
                 let r = rows.push(RowId::ReduceMotion, "Reduce motion", "");
                 r.header = "MOTION".into();
                 r.kind = kind::SWITCH;
@@ -723,13 +725,11 @@ impl Settings {
                 let r = rows.push(RowId::ShowUiFps, "Show UI frame rate", "");
                 r.kind = kind::SWITCH;
                 r.on = self.store.get().show_ui_fps;
-                r.description = "Show how many frames per second the interface draws, including during playback.".into();
+                r.description = "Frames per second, on screen.".into();
                 let r = rows.push(RowId::ShowSystemStats, "Show system stats", "");
                 r.kind = kind::SWITCH;
                 r.on = self.store.get().show_system_stats;
-                r.description =
-                    "Show CPU, memory, load and temperature on screen, updated every second."
-                        .into();
+                r.description = "CPU, memory, load, temperature.".into();
                 let lines = crate::diagnostics::display_lines(display.as_deref())
                     .into_iter()
                     .chain(crate::diagnostics::decoder_lines(self.decoders.as_deref()))

@@ -61,9 +61,7 @@ impl Settings {
         let mut rows = Rows::default();
         let Some(d) = self.bt_device(address).filter(|d| d.paired) else {
             let r = rows.info("Not paired", "");
-            r.description =
-                "This device was forgotten. To use it again, pair it from Pair a new device."
-                    .into();
+            r.description = "Forgotten. Pair it again to use it.".into();
             return rows.finish();
         };
         let state = if d.busy {
@@ -92,9 +90,7 @@ impl Settings {
         r.on = auto;
         r.header = "CONNECTION".into();
         r.description = match (auto, d.audio) {
-            (true, true) => {
-                "Connects by itself when it's on and in range. Sound moves to it when it does."
-            }
+            (true, true) => "Connects when it's on and near.",
             (true, false) => "Connects by itself when it's on and in range.",
             (false, _) => "Connects only when you choose Connect here.",
         }
@@ -103,7 +99,7 @@ impl Settings {
             let r = rows.push(RowId::BtDisconnect, "Disconnect", "");
             r.kind = kind::ACTION;
             r.description = if auto {
-                "Stays paired. It connects again when it's switched on, or when you choose Connect."
+                "Stays paired."
             } else {
                 "Stays paired. It connects again when you choose Connect."
             }
@@ -131,7 +127,7 @@ impl Settings {
                 BtProfile::Audio => ("Audio", "Plays the box's sound."),
                 BtProfile::Calls => (
                     "Calls & microphone",
-                    "Also how most headphones give their battery level (HFP/HSP). Nothing on the box uses the microphone yet.",
+                    "Also gives most headphones' battery level.",
                 ),
                 BtProfile::Remote => (
                     "Remote control",
@@ -155,8 +151,7 @@ impl Settings {
         r.header = "PAIRING".into();
         r.kind = kind::ACTION;
         r.tone = tone::DANGER;
-        r.description =
-            "Removes the pairing. To use it again, pair it again from Pair a new device.".into();
+        r.description = "Removes the pairing.".into();
         rows.finish()
     }
 

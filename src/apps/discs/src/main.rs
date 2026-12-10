@@ -655,8 +655,7 @@ impl Discs {
             None => (
                 "No disc".into(),
                 String::new(),
-                "Put a DVD or a Blu-ray in a drive connected to the box. A copy of a disc on a USB drive (its BDMV or VIDEO_TS folder) shows here too."
-                    .into(),
+                "Insert a DVD or Blu-ray, or plug in a copy.".into(),
             ),
             Some(e) => {
                 let info = match &e.content {
@@ -669,7 +668,8 @@ impl Discs {
                     ),
                     Content::Video(d) => match d.main_title() {
                         Some(m) => {
-                            let mut parts = vec![d.kind.name().to_string(), duration(m.duration_ms)];
+                            let mut parts =
+                                vec![d.kind.name().to_string(), duration(m.duration_ms)];
                             let langs: Vec<String> = m
                                 .streams
                                 .iter()

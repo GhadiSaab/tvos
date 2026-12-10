@@ -16,8 +16,7 @@ impl Settings {
         };
         let r = rows.push(RowId::Resolution, "Resolution", value);
         r.header = "PICTURE".into();
-        r.description =
-            "What the box and its menus run at, from the resolutions your TV offers.".into();
+        r.description = "From the ones your TV offers.".into();
 
         let value = match (&disp, s.ui_refresh_hz) {
             (Some(d), None) => format!("Auto · {}", d.ui_mode.rate_label()),
@@ -25,9 +24,8 @@ impl Settings {
             (None, None) => "Auto".into(),
             (None, Some(hz)) => Mode::new(0, 0, hz).rate_label(),
         };
-        rows.push(RowId::RefreshRate, "Refresh rate", value).description =
-            "What the box and its menus run at. With Match content frame rate on, video switches to its own rate and comes back to this one."
-                .into();
+        rows.push(RowId::RefreshRate, "Refresh rate", value)
+            .description = "Video may switch to its own rate, then back.".into();
 
         let hdr = self.effective_hdr();
         let r = rows.push(RowId::Choice(ChoiceKind::Hdr), "HDR", hdr.label());
@@ -50,17 +48,21 @@ impl Settings {
             .as_ref()
             .map(|d| d.ui_mode.rate_label())
             .unwrap_or_else(|| "the refresh rate above".into());
-        rows.push(RowId::Choice(ChoiceKind::FrameRate), "Match content frame rate", matching.label()).description =
-            match matching {
-                FrameRateMatching::Always => {
-                    "Switches the output to the video's frame rate, whatever it is, if the TV offers it. The screen goes black for a moment.".to_string()
-                }
-                FrameRateMatching::SeamlessOnly => {
-                    "Follows the video's frame rate with variable refresh rate (VRR), without a blackout. Never switches modes.".to_string()
-                }
-                FrameRateMatching::Off => format!("Video plays at {at}, the refresh rate above."),
+        rows.push(
+            RowId::Choice(ChoiceKind::FrameRate),
+            "Match content frame rate",
+            matching.label(),
+        )
+        .description = match matching {
+            FrameRateMatching::Always => {
+                "The TV follows the video. It blanks for a moment.".to_string()
             }
-            .into();
+            FrameRateMatching::SeamlessOnly => {
+                "Follows the video with VRR, without blanking.".to_string()
+            }
+            FrameRateMatching::Off => format!("Video plays at {at}, the refresh rate above."),
+        }
+        .into();
 
         if let Some(d) = &disp {
             let hdr = match (d.hdr_pq, d.hdr_hlg) {

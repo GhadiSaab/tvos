@@ -189,7 +189,7 @@ impl Shell {
         if from_home {
             (
                 name,
-                "Move it along the row, or take it off Home: it stays in All apps.".into(),
+                "It stays in All apps.".into(),
                 vec![opt("Move"), opt("Remove from Home"), opt("Cancel")],
             )
         } else if on_home {

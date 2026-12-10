@@ -529,17 +529,21 @@ impl Files {
             None => (
                 "No drives".to_string(),
                 String::new(),
-                "Plug in a USB drive to see its files here. Files only shows drives you add, never the box's own storage."
-                    .to_string(),
+                "Plug in a USB drive.".to_string(),
             ),
             Some(v) => {
-                let empty = if let Some(reason) = fs::unavailable_reason(v, &self.supported_formats) {
+                let empty = if let Some(reason) = fs::unavailable_reason(v, &self.supported_formats)
+                {
                     reason
                 } else if let Some(e) = &self.error {
                     format!("This folder couldn't be read: {e}.")
                 } else if let Some((_, since)) = self.loading {
                     loading = since.elapsed() > Duration::from_millis(200);
-                    if loading { "Reading the folder…".into() } else { String::new() }
+                    if loading {
+                        "Reading the folder…".into()
+                    } else {
+                        String::new()
+                    }
                 } else if self.path.is_empty() {
                     "This drive is empty.".into()
                 } else {

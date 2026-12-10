@@ -224,7 +224,7 @@ impl Settings {
         r.description = if typed.is_empty() {
             "Automatic: the network's own. OK to type others."
         } else {
-            "Typed, used instead of the network's own. Empty them for Automatic."
+            "Instead of the network's. Empty: Automatic."
         }
         .into();
     }

@@ -301,7 +301,7 @@ fn signal_lines(e: &Edid, d: &DisplayState) -> Vec<Line> {
     }
     desc.push(
         if d.hdr_metadata {
-            "The driver can send HDR metadata: HDR video switches the TV to HDR (HDR set to Auto)."
+            "HDR video switches the TV to HDR."
         } else {
             "The driver can't send HDR metadata on this output."
         }
@@ -492,8 +492,7 @@ fn device_lines(o: &AudioOutput, active: bool) -> Vec<Line> {
         // The codec in use is the format above (with its rate and bits);
         // bluez-alsa doesn't report the bit rate.
         let mut l = line("Codecs offered", o.codecs.join(", "));
-        l.description =
-            "What this device and the box both take, in the order Auto prefers them.".into();
+        l.description = "Both take these, in Auto's order.".into();
         out.push(l);
     }
     if !d.sample_formats.is_empty() {

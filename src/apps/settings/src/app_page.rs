@@ -384,14 +384,10 @@ impl Settings {
         r.description = "The app itself.".into();
         let r = rows.info("Local storage", size(|u| u.local));
         r.busy = usage.is_none();
-        r.description =
-            "What the app keeps: sign-ins, settings, where you stopped. Kept until the app is removed."
-                .into();
+        r.description = "Sign-ins, settings, where you stopped.".into();
         let r = rows.info("Cache", size(|u| u.cache));
         r.busy = usage.is_none();
-        r.description =
-            "What the app can fetch again. Matte empties it by itself when space runs short."
-                .into();
+        r.description = "Emptied by itself when space runs short.".into();
         rows.info("Total", size(Usage::total));
 
         // An open app would find its files gone under it.
@@ -439,11 +435,7 @@ impl Settings {
         );
         r.kind = kind::ACTION;
         r.tone = tone::DANGER;
-        r.description = format!(
-            "Removes everything {} kept: sign-ins, settings, where you stopped. It starts again as just installed.",
-            a.name
-        )
-        .into();
+        r.description = format!("Removes everything {} kept. It starts as new.", a.name).into();
         rows.finish()
     }
 }

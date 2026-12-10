@@ -85,11 +85,11 @@ impl Field {
             Field::PublicKey => "PublicKey of the server: 44 characters, ending with =.",
             Field::Endpoint => "Endpoint: the server's address and port, like vpn.example.org:51820.",
             Field::AllowedIps => "AllowedIPs: what goes through the VPN, like 192.168.1.0/24. 0.0.0.0/0 is everything.",
-            Field::Dns => "Used while the VPN is connected. Leave it empty to keep the network's own.",
+            Field::Dns => "Empty: the network's own.",
             Field::PresharedKey => "Only if the server asks for one.",
-            Field::Mtu => "Largest packet, in bytes. Auto is 1420; try 1280 if pages or films start, then hang.",
-            Field::Keepalive => "Seconds between packets that keep the connection open through a router. Auto is 25.",
-            Field::ListenPort => "The box's own UDP port. Auto is any free one: only for a firewall that wants a fixed one.",
+            Field::Mtu => "Auto is 1420. Try 1280 if things hang.",
+            Field::Keepalive => "Auto is 25 seconds.",
+            Field::ListenPort => "Auto is any free port.",
         }
     }
 
@@ -608,8 +608,7 @@ impl Settings {
                 }
                 Some(files) if files.is_empty() => {
                     rows.info("No configuration found", "").description =
-                        "Plug in a drive with a .conf file at its top or in a folder named wireguard. It shows here by itself."
-                            .into();
+                        "Plug in a drive with a .conf file.".into();
                 }
                 Some(files) => {
                     for f in files {
@@ -623,8 +622,7 @@ impl Settings {
                 self.vpn_field_rows(&mut rows);
                 let r = rows.push(RowId::VpnSaveEdit(id.clone()), "Save changes", "");
                 r.kind = kind::ACTION;
-                r.description =
-                    "If this VPN is in use, it connects again. Back leaves it as it was.".into();
+                r.description = "It reconnects if in use.".into();
             }
             VpnPage::Type => {
                 self.vpn_field_rows(&mut rows);
@@ -801,7 +799,7 @@ impl Settings {
             "Last handshake",
             value(&|s| format!("{} ago", time_label(s.handshake_secs))),
         )
-        .description = "The server and the box agree on new keys every 2 to 3 minutes.".into();
+        .description = "New keys every 2 to 3 minutes.".into();
     }
 
     /// Read the statistics while they are on screen, and only then.
@@ -874,7 +872,7 @@ impl Settings {
         };
         ChoicePage {
             title: format!("Remove {name}?"),
-            intro: "Its keys are deleted from the box. To use it again, add it again.".into(),
+            intro: "Its keys are deleted.".into(),
             options: vec![
                 opt("Cancel", "", ChoiceValue::Cancel),
                 opt("Remove", "", ChoiceValue::VpnRemove),

@@ -310,16 +310,33 @@ impl Settings {
                 "HDR",
                 "Whether the TV is switched to HDR for HDR video.",
                 vec![
-                    opt("Auto", "HDR only while HDR video plays. Menus stay SDR.".into(), self.hdr_unavailable(), ChoiceValue::Hdr(HdrMode::Auto)),
-                    opt("Off", "Never switches the TV to HDR. HDR video is tone-mapped to SDR.".into(), None, ChoiceValue::Hdr(HdrMode::Off)),
+                    opt(
+                        "Auto",
+                        "HDR only while HDR video plays. Menus stay SDR.".into(),
+                        self.hdr_unavailable(),
+                        ChoiceValue::Hdr(HdrMode::Auto),
+                    ),
+                    opt(
+                        "Off",
+                        "Never switches the TV to HDR. HDR video is tone-mapped to SDR.".into(),
+                        None,
+                        ChoiceValue::Hdr(HdrMode::Off),
+                    ),
                 ],
             ),
             ChoiceKind::ToneMapping => (
                 "Tone mapping",
-                "How HDR video is shown while the TV isn't in HDR: its brightness, up to the peak it was mastered for, is brought into the TV's SDR range. Changes show at once, even while a video plays.",
+                "How HDR video looks on a TV that isn't in HDR.",
                 ToneMapping::ALL
                     .into_iter()
-                    .map(|t| opt(t.label(), tone_mapping_description(t).into(), None, ChoiceValue::ToneMapping(t)))
+                    .map(|t| {
+                        opt(
+                            t.label(),
+                            tone_mapping_description(t).into(),
+                            None,
+                            ChoiceValue::ToneMapping(t),
+                        )
+                    })
                     .collect(),
             ),
             ChoiceKind::FrameRate => (
@@ -328,30 +345,42 @@ impl Settings {
                 vec![
                     opt(
                         "Always",
-                        "Switches the TV to the video's frame rate, whatever it is. The screen goes black for a moment.".into(),
+                        "The TV follows the video. It blanks for a moment.".into(),
                         self.frame_rate_unavailable(FrameRateMatching::Always),
                         ChoiceValue::FrameRate(FrameRateMatching::Always),
                     ),
                     opt(
                         "Seamless only",
-                        "Follows the video's frame rate with variable refresh rate (VRR), without a blackout. Never switches modes.".into(),
+                        "Follows the video with VRR, without blanking.".into(),
                         self.frame_rate_unavailable(FrameRateMatching::SeamlessOnly),
                         ChoiceValue::FrameRate(FrameRateMatching::SeamlessOnly),
                     ),
-                    opt("Off", format!("Video plays at {at}, the Refresh rate setting."), None, ChoiceValue::FrameRate(FrameRateMatching::Off)),
+                    opt(
+                        "Off",
+                        format!("Video plays at {at}, the Refresh rate setting."),
+                        None,
+                        ChoiceValue::FrameRate(FrameRateMatching::Off),
+                    ),
                 ],
             ),
             ChoiceKind::Surround => (
                 "Surround sound",
-                "What this device gets when a video has surround sound. Other devices keep their own setting.",
+                "For surround sound, on this device.",
                 [SurroundMode::Auto, SurroundMode::Pcm, SurroundMode::Stereo]
                     .into_iter()
-                    .map(|m| opt(m.label(), surround_description(m).into(), None, ChoiceValue::Surround(m)))
+                    .map(|m| {
+                        opt(
+                            m.label(),
+                            surround_description(m).into(),
+                            None,
+                            ChoiceValue::Surround(m),
+                        )
+                    })
                     .collect(),
             ),
             ChoiceKind::AudioDelay => (
                 "Audio delay",
-                "Moves this device's sound later (+) or earlier (−) than the picture, to fix lip sync. Other devices keep their own delay.",
+                "Sound later (+) or earlier (−), for lip sync.",
                 (matte_settings::AUDIO_DELAY_MIN_MS..=matte_settings::AUDIO_DELAY_MAX_MS)
                     .step_by(matte_settings::AUDIO_DELAY_STEP_MS as usize)
                     .map(|ms| {
@@ -359,24 +388,43 @@ impl Settings {
                             0 => "In step with the picture, as the device reports it.",
                             _ => "",
                         };
-                        opt(&delay_label(ms), d.into(), None, ChoiceValue::AudioDelay(ms))
+                        opt(
+                            &delay_label(ms),
+                            d.into(),
+                            None,
+                            ChoiceValue::AudioDelay(ms),
+                        )
                     })
                     .collect(),
             ),
             ChoiceKind::PcmRate => (
                 "Sample rate",
-                "The rate this device gets when sound is decoded here. Changes apply within seconds, even while a video plays.",
+                "When sound is decoded here.",
                 std::iter::once(0)
                     .chain(pcm.map(|o| o.pcm_rates.clone()).unwrap_or_default())
-                    .map(|r| opt(&pcm_rate_label(r), pcm_rate_description(r), None, ChoiceValue::PcmRate(r)))
+                    .map(|r| {
+                        opt(
+                            &pcm_rate_label(r),
+                            pcm_rate_description(r),
+                            None,
+                            ChoiceValue::PcmRate(r),
+                        )
+                    })
                     .collect(),
             ),
             ChoiceKind::PcmBits => (
                 "Bit depth",
-                "The sample size this device gets when sound is decoded here. Changes apply within seconds, even while a video plays.",
+                "When sound is decoded here.",
                 std::iter::once(0)
                     .chain(pcm.map(|o| o.pcm_bits.clone()).unwrap_or_default())
-                    .map(|b| opt(&pcm_bits_label(b), pcm_bits_description(b), None, ChoiceValue::PcmBits(b)))
+                    .map(|b| {
+                        opt(
+                            &pcm_bits_label(b),
+                            pcm_bits_description(b),
+                            None,
+                            ChoiceValue::PcmBits(b),
+                        )
+                    })
                     .collect(),
             ),
             ChoiceKind::PcmChannels => {
@@ -384,14 +432,17 @@ impl Settings {
                 let max = matte_settings::labels::channels(choices.last().copied().unwrap_or(2));
                 (
                     "Channels",
-                    "The most channels this device gets when sound is decoded here. Changes apply within seconds, even while a video plays.",
+                    "When sound is decoded here.",
                     std::iter::once(0)
                         .chain(choices)
                         .map(|c| {
                             let d = match c {
                                 0 => format!("As many as the content has, up to {max}."),
                                 2 => "Surround is mixed down to two channels.".into(),
-                                c => format!("Up to {}: content with more channels is mixed down.", matte_settings::labels::channels(c)),
+                                c => format!(
+                                    "Up to {}: content with more channels is mixed down.",
+                                    matte_settings::labels::channels(c)
+                                ),
                             };
                             opt(&pcm_channels_label(c), d, None, ChoiceValue::PcmChannels(c))
                         })
@@ -403,7 +454,7 @@ impl Settings {
                 let auto = self.bt_auto_codec(&codecs);
                 (
                     "Codec",
-                    "How sound is compressed on its way to this device. Every codec here is one both the device and the box take. A change takes a moment: the sound stops, then comes back.",
+                    "How sound travels to it. Sound stops a moment on a change.",
                     std::iter::once(opt(
                         "Auto",
                         match &auto {
@@ -421,9 +472,14 @@ impl Settings {
                 let list = &audio_list;
                 let latest = self.audio.as_ref().and_then(|a| {
                     // What Auto picks: audiod's choice when no device is preferred.
-                    if s.audio_output.is_none() { a.active.clone() } else { None }
+                    if s.audio_output.is_none() {
+                        a.active.clone()
+                    } else {
+                        None
+                    }
                 });
-                let auto_name = latest.and_then(|id| list.iter().find(|d| d.0 == id).map(|d| d.1.clone()));
+                let auto_name =
+                    latest.and_then(|id| list.iter().find(|d| d.0 == id).map(|d| d.1.clone()));
                 let mut v = vec![opt(
                     &match auto_name {
                         Some(n) => format!("Auto · {n}"),
@@ -437,47 +493,88 @@ impl Settings {
                     // A Bluetooth device that isn't connected can still be
                     // chosen: choosing it connects it.
                     let (description, unavailable) = match (out, self.bt_audio_connectable(id)) {
-                        (Some(o), _) => (matte_settings::labels::output_kind(o.kind).to_string(), None),
+                        (Some(o), _) => {
+                            (matte_settings::labels::output_kind(o.kind).to_string(), None)
+                        }
                         (None, Some(Ok(()))) => {
-                            let busy = matte_settings::outputs::bt_address(id).and_then(|a| self.bt_device(a)).is_some_and(|d| d.busy);
-                            (if busy { "Bluetooth · Connecting…" } else { "Bluetooth · Not connected: choosing it connects it" }.to_string(), None)
+                            let busy = matte_settings::outputs::bt_address(id)
+                                .and_then(|a| self.bt_device(a))
+                                .is_some_and(|d| d.busy);
+                            (
+                                if busy {
+                                    "Bluetooth · Connecting…"
+                                } else {
+                                    "Bluetooth · Not connected: choosing it connects it"
+                                }
+                                .to_string(),
+                                None,
+                            )
                         }
                         (None, Some(Err(why))) => (String::new(), Some(why)),
-                        (None, None) => (String::new(), Some("Not connected. Plug it in to choose it.".to_string())),
+                        (None, None) => (
+                            String::new(),
+                            Some("Not connected. Plug it in to choose it.".to_string()),
+                        ),
                     };
-                    v.push(opt(name, description, unavailable, ChoiceValue::AudioOutput(Some(i))));
+                    v.push(opt(
+                        name,
+                        description,
+                        unavailable,
+                        ChoiceValue::AudioOutput(Some(i)),
+                    ));
                 }
-                ("Audio output", "Where sound goes. Each device keeps its own settings.", v)
+                (
+                    "Audio output",
+                    "Where sound goes. Each device keeps its own settings.",
+                    v,
+                )
             }
             ChoiceKind::ScreenSaver => (
                 "Screen saver",
-                "Turns the screen off when nothing happens for a while. Playing video keeps it on.",
+                "Screen off when idle. Not while video plays.",
                 SCREEN_SAVER_STEPS
                     .iter()
                     .map(|&m| match m {
-                        0 => opt("Never", "The screen stays on.".into(), None, ChoiceValue::ScreenSaver(0)),
-                        m => opt(&format!("After {m} min"), String::new(), None, ChoiceValue::ScreenSaver(m)),
+                        0 => opt(
+                            "Never",
+                            "The screen stays on.".into(),
+                            None,
+                            ChoiceValue::ScreenSaver(0),
+                        ),
+                        m => opt(
+                            &format!("After {m} min"),
+                            String::new(),
+                            None,
+                            ChoiceValue::ScreenSaver(m),
+                        ),
                     })
                     .collect(),
             ),
             ChoiceKind::PowerButton => (
                 "Power button",
-                "What pressing the power button on the remote, a keyboard or the TV's remote does. When the box sleeps, any button wakes it.",
+                "Asleep, any button wakes the box.",
                 PowerButton::ALL
                     .into_iter()
                     .map(|b| {
                         let description = match b {
-                            PowerButton::Sleep => "The screen and the TV turn off; the box stays ready.",
+                            PowerButton::Sleep => {
+                                "The screen and the TV turn off; the box stays ready."
+                            }
                             PowerButton::PowerOff => "The box shuts down at once.",
                             PowerButton::Menu => "Choose Sleep, Restart or Power off each time.",
                         };
-                        opt(b.label(), description.into(), None, ChoiceValue::PowerButton(b))
+                        opt(
+                            b.label(),
+                            description.into(),
+                            None,
+                            ChoiceValue::PowerButton(b),
+                        )
                     })
                     .collect(),
             ),
             ChoiceKind::SubtitleSize => (
                 "Subtitle size",
-                "For text subtitles, styled ones included, from the next title you play.",
+                "From the next title you play.",
                 SubtitleSize::ALL
                     .into_iter()
                     .map(|v| opt(v.label(), String::new(), None, ChoiceValue::SubtitleSize(v)))
@@ -485,33 +582,57 @@ impl Settings {
             ),
             ChoiceKind::SubtitleColour => (
                 "Subtitle colour",
-                "For plain text subtitles, from the next title you play. Styled subtitles keep their own colours.",
+                "Plain text subtitles, from the next title.",
                 SubtitleColour::ALL
                     .into_iter()
-                    .map(|v| opt(v.label(), String::new(), None, ChoiceValue::SubtitleColour(v)))
+                    .map(|v| {
+                        opt(
+                            v.label(),
+                            String::new(),
+                            None,
+                            ChoiceValue::SubtitleColour(v),
+                        )
+                    })
                     .collect(),
             ),
             ChoiceKind::SubtitleBackground => (
                 "Subtitle background",
-                "What is behind plain text subtitles, to read them over any picture. From the next title you play.",
+                "Plain text subtitles, from the next title.",
                 SubtitleBackground::ALL
                     .into_iter()
                     .map(|v| {
                         let description = match v {
                             SubtitleBackground::Outline => "A thin black edge around the letters.",
                             SubtitleBackground::Shadow => "A soft shadow under the letters.",
-                            SubtitleBackground::SemiTransparent => "A dark box; the picture shows through.",
-                            SubtitleBackground::Black => "Easiest to read; covers more of the picture.",
+                            SubtitleBackground::SemiTransparent => {
+                                "A dark box; the picture shows through."
+                            }
+                            SubtitleBackground::Black => {
+                                "Easiest to read; covers more of the picture."
+                            }
                         };
-                        opt(v.label(), description.into(), None, ChoiceValue::SubtitleBackground(v))
+                        opt(
+                            v.label(),
+                            description.into(),
+                            None,
+                            ChoiceValue::SubtitleBackground(v),
+                        )
                     })
                     .collect(),
             ),
             ChoiceKind::KeyboardLayout => (
                 "Keyboard layout",
                 "Layout for physical USB and Bluetooth keyboards.",
-                KeyboardLayout::ALL.into_iter()
-                    .map(|layout| opt(layout.label(), String::new(), None, ChoiceValue::KeyboardLayout(layout)))
+                KeyboardLayout::ALL
+                    .into_iter()
+                    .map(|layout| {
+                        opt(
+                            layout.label(),
+                            String::new(),
+                            None,
+                            ChoiceValue::KeyboardLayout(layout),
+                        )
+                    })
                     .collect(),
             ),
             ChoiceKind::KeyboardLayoutOf(_) => (
@@ -524,12 +645,12 @@ impl Settings {
             ChoiceKind::Wifi(_) | ChoiceKind::VpnRemove(_) => unreachable!("handled above"),
             ChoiceKind::Resolution => (
                 "Resolution",
-                "What the box and its menus run at, from the resolutions your TV offers. The menus are scaled to fit. You'll be asked to confirm a new resolution; if the screen stays black, it comes back by itself.",
+                "You'll confirm a new one. A black screen comes back by itself.",
                 self.resolution_options(),
             ),
             ChoiceKind::RefreshRate => (
                 "Refresh rate",
-                "What the box and its menus run at, from the rates your TV offers at this resolution. Video may switch to its own rate (Match content frame rate) and comes back to this one. You'll be asked to confirm a new rate; if the screen stays black, it comes back by itself.",
+                "You'll confirm a new one. A black screen comes back by itself.",
                 self.refresh_options(),
             ),
         };
