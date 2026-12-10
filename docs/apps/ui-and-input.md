@@ -77,6 +77,10 @@ scroll when it is refreshed.
 `ChoiceRow`, `NavEntry`, `DialogOption`). `@matte/choice.slint`:
 `ChoiceScreen`, a setting's options with what each does.
 
+`Entrance { key: <page title>; … }` (in `@matte/components.slint`) makes
+a page's content arrive when it changes: from 24px to the right, fading
+in, over `Theme.screen-in`; it only fades with Reduce motion.
+
 Draw at 1920x1080 with `Theme.margin-x` and `Theme.margin-y` around the
 edges (the TV's safe area). On a 4K screen the app draws at twice the
 pixels: Slint does it, nothing to change.

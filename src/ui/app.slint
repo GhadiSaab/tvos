@@ -366,13 +366,18 @@ export component AppWindow inherits Window {
             date: root.date;
         }
 
-        // Dialog (power, keep-refresh-rate confirm)
+        // Dialog (power, keep-refresh-rate confirm). It fades in while its
+        // card rises into place (issue #101), and leaves quicker.
         Rectangle {
-            visible: root.dialog-open;
+            opacity: root.dialog-open ? 1 : 0;
+            visible: self.opacity > 0;
+            animate opacity { duration: root.dialog-open ? Theme.panel-in : Theme.panel-out; easing: Theme.ease; }
             background: #0E0D0CB8;
             Rectangle {
+                property <length> rise: root.dialog-open ? 0px : Theme.screen-shift * 2;
+                animate rise { duration: root.dialog-open ? Theme.panel-in : 0ms; easing: Theme.ease; }
                 x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
+                y: (parent.height - self.height) / 2 + self.rise;
                 width: 560px;
                 height: dl.preferred-height;
                 border-radius: 28px;

@@ -4,7 +4,7 @@
 
 import { Theme } from "@matte/theme.slint";
 import { SettingRow } from "@matte/types.slint";
-import { Icon, ListRow, SectionHeader } from "@matte/components.slint";
+import { Icon, ListRow, SectionHeader, Entrance } from "@matte/components.slint";
 
 export component SetupScreen {
     in property <bool> active;
@@ -30,106 +30,112 @@ export component SetupScreen {
         y: -1100px;
     }
 
-    // The question
-    VerticalLayout {
-        x: Theme.margin-x + 48px;
-        y: 0;
-        width: 680px;
+    // A new step arrives (issue #101): the question and its choices.
+    Entrance {
+        key: root.title;
+        width: root.width;
         height: root.height;
-        alignment: center;
-        spacing: 28px;
-        Rectangle {
-            width: 112px;
-            height: 112px;
-            border-radius: 56px;
-            background: Theme.surface-2;
-            Icon {
-                data: root.icon;
-                size: 56px;
-                color: Theme.accent;
-            }
-        }
-        Text {
-            text: root.title;
-            color: Theme.text;
-            font-family: Theme.display-font;
-            font-size: 64px;
-            font-weight: 600;
-            letter-spacing: -0.5px;
-            wrap: word-wrap;
-        }
-        Text {
-            text: root.intro;
-            visible: root.intro != "";
-            color: Theme.text-2;
-            font-family: Theme.ui-font;
-            font-size: 28px;
-            wrap: word-wrap;
-        }
-        HorizontalLayout {
-            alignment: start;
-            spacing: 12px;
-            padding-top: 20px;
-            for i in root.steps: Rectangle {
-                y: (parent.height - self.height) / 2;
-                width: i == root.step ? 36px : 12px;
-                height: 12px;
-                border-radius: 6px;
-                background: i <= root.step ? Theme.accent : Theme.surface-3;
-                animate width { duration: Theme.focus-move; easing: Theme.ease; }
-            }
-        }
-    }
-
-    // The choices
-    list := Rectangle {
-        x: 880px;
-        y: 0;
-        width: root.width - self.x - Theme.margin-x;
-        height: root.height;
-        clip: true;
-        property <length> content: lay.preferred-height;
-        // Short lists sit in the middle, like the question; long ones start
-        // near the top and scroll to keep the focused row 120px above the
-        // edge.
-        property <length> top: max(Theme.margin-y + 40px, (self.height - self.content) / 2);
-        property <length> scroll: max(0px, root.focus-bottom + self.top + 120px - self.height);
-        lay := VerticalLayout {
-            y: list.top - list.scroll;
-            height: self.preferred-height;
-            alignment: start;
-            padding-left: 16px;
-            padding-right: 16px;
-            padding-bottom: 64px;
-            spacing: 8px;
-            animate y { duration: Theme.row-scroll; easing: Theme.ease; }
-            for r[i] in root.rows: item := VerticalLayout {
-                property <bool> f: root.active && root.row-index == i;
-                init => { if (self.f) { root.focus-bottom = self.y + self.height; } }
-                changed f => { if (self.f) { root.focus-bottom = self.y + self.height; } }
-                changed y => { if (self.f) { root.focus-bottom = self.y + self.height; } }
-                changed height => { if (self.f) { root.focus-bottom = self.y + self.height; } }
-                spacing: 8px;
-                if r.header != "": HorizontalLayout {
-                    padding-left: 28px;
-                    SectionHeader {
-                        height: 52px;
-                        vertical-alignment: bottom;
-                        text: r.header;
-                    }
+        // The question
+        VerticalLayout {
+            x: Theme.margin-x + 48px;
+            y: 0;
+            width: 680px;
+            height: root.height;
+            alignment: center;
+            spacing: 28px;
+            Rectangle {
+                width: 112px;
+                height: 112px;
+                border-radius: 56px;
+                background: Theme.surface-2;
+                Icon {
+                    data: root.icon;
+                    size: 56px;
+                    color: Theme.accent;
                 }
-                ListRow {
-                    label: r.label;
-                    value: r.value;
-                    description: r.description;
-                    icon: r.icon;
-                    has-picture: r.has-picture;
-                    picture: r.picture;
-                    kind: r.kind;
-                    on: r.on;
-                    tone: r.tone;
-                    busy: r.busy;
-                    focused: item.f;
+            }
+            Text {
+                text: root.title;
+                color: Theme.text;
+                font-family: Theme.display-font;
+                font-size: 64px;
+                font-weight: 600;
+                letter-spacing: -0.5px;
+                wrap: word-wrap;
+            }
+            Text {
+                text: root.intro;
+                visible: root.intro != "";
+                color: Theme.text-2;
+                font-family: Theme.ui-font;
+                font-size: 28px;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: start;
+                spacing: 12px;
+                padding-top: 20px;
+                for i in root.steps: Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    width: i == root.step ? 36px : 12px;
+                    height: 12px;
+                    border-radius: 6px;
+                    background: i <= root.step ? Theme.accent : Theme.surface-3;
+                    animate width { duration: Theme.focus-move; easing: Theme.ease; }
+                }
+            }
+        }
+
+        // The choices
+        list := Rectangle {
+            x: 880px;
+            y: 0;
+            width: root.width - self.x - Theme.margin-x;
+            height: root.height;
+            clip: true;
+            property <length> content: lay.preferred-height;
+            // Short lists sit in the middle, like the question; long ones start
+            // near the top and scroll to keep the focused row 120px above the
+            // edge.
+            property <length> top: max(Theme.margin-y + 40px, (self.height - self.content) / 2);
+            property <length> scroll: max(0px, root.focus-bottom + self.top + 120px - self.height);
+            lay := VerticalLayout {
+                y: list.top - list.scroll;
+                height: self.preferred-height;
+                alignment: start;
+                padding-left: 16px;
+                padding-right: 16px;
+                padding-bottom: 64px;
+                spacing: 8px;
+                animate y { duration: Theme.row-scroll; easing: Theme.ease; }
+                for r[i] in root.rows: item := VerticalLayout {
+                    property <bool> f: root.active && root.row-index == i;
+                    init => { if (self.f) { root.focus-bottom = self.y + self.height; } }
+                    changed f => { if (self.f) { root.focus-bottom = self.y + self.height; } }
+                    changed y => { if (self.f) { root.focus-bottom = self.y + self.height; } }
+                    changed height => { if (self.f) { root.focus-bottom = self.y + self.height; } }
+                    spacing: 8px;
+                    if r.header != "": HorizontalLayout {
+                        padding-left: 28px;
+                        SectionHeader {
+                            height: 52px;
+                            vertical-alignment: bottom;
+                            text: r.header;
+                        }
+                    }
+                    ListRow {
+                        label: r.label;
+                        value: r.value;
+                        description: r.description;
+                        icon: r.icon;
+                        has-picture: r.has-picture;
+                        picture: r.picture;
+                        kind: r.kind;
+                        on: r.on;
+                        tone: r.tone;
+                        busy: r.busy;
+                        focused: item.f;
+                    }
                 }
             }
         }
