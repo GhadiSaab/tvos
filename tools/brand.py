@@ -77,14 +77,17 @@ def glyph_m():
 
 def glyph_a():
     """A bowl and a stem: the stem's corners are square, and a slit at the
-    baseline parts it from the bowl, so the a never reads as an o."""
+    baseline parts it from the bowl, so the a never reads as an o.
+
+    One outline: up the slit's right side, around the counter, down its left
+    side. A counter and a slit drawn as separate subpaths share edges (the
+    slit's top with the counter's bottom, its bottom with the baseline), and
+    rasterizers that accumulate coverage leave a seam or a smear there."""
     w = A_WIDTH
-    out = p("M", R, "0H", w, "V24H", R, "A", R, R, "0 0 1 0", 24 - R, "V", R, "A", R, R, "0 0 1", R, "0Z")
     x0, x1, y0, y1 = S, w - S, H, 24 - H
-    hole = p("M", x0 + RI, y0, "A", RI, RI, "0 0 0", x0, y0 + RI, "V", y1 - RI, "A", RI, RI, "0 0 0",
-             x0 + RI, y1, "H", x1, "V", y0, "Z")
-    slit = p("M", x1 - A_SLIT, y1, "H", x1, "V24H", x1 - A_SLIT, "Z")
-    return w, out + hole + slit
+    return w, p("M", R, "0H", w, "V24H", x1, "V", y0, "H", x0 + RI, "A", RI, RI, "0 0 0", x0, y0 + RI,
+                "V", y1 - RI, "A", RI, RI, "0 0 0", x0 + RI, y1, "H", x1 - A_SLIT, "V24H", R,
+                "A", R, R, "0 0 1 0", 24 - R, "V", R, "A", R, R, "0 0 1", R, "0Z")
 
 
 def glyph_t():
