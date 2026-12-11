@@ -62,16 +62,19 @@ unavailable with that reason.
 ## Firmware
 
 Built into the kernel, listed in `firmware.list`: DMC (display power
-states) for every generation, GuC for Alder Lake and newer, Intel Wi-Fi
-and Bluetooth. HuC/GSC are left out: VA-API decoding works without them.
+states) for every generation, GuC for Alder Lake and newer, every Intel
+Wi-Fi card from the Wireless 7260 (2013) to Wi-Fi 7 (BE200/BE201/BE202),
+Realtek Ethernet (RTL8111/8168, RTL8125/8126/8127, the RTL8153/8156 USB
+adapters) and the Bluetooth half of the Wi-Fi 6/6E cards. HuC/GSC are left out: VA-API decoding works without them.
 Lunar Lake and newer need the `xe` driver, which this board doesn't
 include. The image carries no `/lib/firmware`: what isn't built in can't
 load.
 
 ## Not covered
 
-- Wi-Fi cards other than Intel AX200, AX201, AX210 and AX211 (their firmware
-  is built in; see firmware.list). Enterprise (802.1X) networks.
+- Wi-Fi cards from other makers (Realtek, MediaTek, Qualcomm), Intel cards
+  older than the Wireless 7260 (iwldvm) and Panther Lake's (xe platforms).
+  Enterprise (802.1X) networks.
 - Laptop lid, battery and screen brightness controls.
 - HDMI-CEC through the GPU: Intel GPUs have none. A Pulse-Eight USB adapter
   works: its driver is built in and `cecd` attaches it.

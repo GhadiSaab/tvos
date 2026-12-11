@@ -25,16 +25,68 @@ i915/mtl_guc_70.bin
 # protected content; VA-API decoding works without it).
 # Lunar Lake and newer use the xe driver, not this board.
 
-# Wi-Fi (iwlwifi): the only firmware API version kernel 7.3 accepts for each
-# chip (IWL_*_UCODE_API_MIN = MAX), plus the PNVM files the 6E chips need.
-# AX200 (cc), AX201 on Tiger/Ice/Comet Lake (QuZ), AX210 (ty), AX211 on
-# Alder Lake and newer (so).
+# Wi-Fi (iwlwifi, kernel 7.3): every Intel card iwlmvm and iwlmld drive,
+# from the Wireless 7260 (2013) to Wi-Fi 7. The driver asks for
+# <prefix>-<api>.ucode from the newest API it accepts down to the oldest
+# (cfg/*.c: IWL*_UCODE_API_MAX/MIN, "c<core>" for the core-numbered Wi-Fi 7
+# images); each line is the newest of those linux-firmware 20261019 ships.
+# The prefix is iwlwifi-<mac>-<step>-<rf>-<step> (iwl_drv_get_fwname_pre):
+# the mac is the chip on the board or in the chipset (CNVi), the rf the
+# radio module. The 6E and Wi-Fi 7 images come with their PNVM (radio
+# settings). iwldvm's cards (1000 to 6000 series, before 2013) and
+# Panther Lake's (sc: xe driver, not this board) are left out.
+#
+# Wireless 7260 / 3160 (2013-2014) and 7265 / 3165 / 3168 (2014-2016;
+# almost every 7265 is the D stepping, which loads 7265D).
+iwlwifi-7260-17.ucode
+iwlwifi-3160-17.ucode
+iwlwifi-7265-17.ucode
+iwlwifi-7265D-29.ucode
+iwlwifi-3168-29.ucode
+# Wireless 8260 (8000C) and 8265 / 8275 (2015-2017).
+iwlwifi-8000C-36.ucode
+iwlwifi-8265-36.ucode
+# Wireless-AC 9260 (9260-th, discrete), 9560 on Gemini Lake and Cannon
+# Lake (9000-pu), 9461 / 9462 / 9560 on later chipsets (Qu, QuZ, so with
+# the jf radio).
+iwlwifi-9000-pu-b0-jf-b0-46.ucode
+iwlwifi-9260-th-b0-jf-b0-46.ucode
+iwlwifi-Qu-b0-jf-b0-77.ucode
+iwlwifi-Qu-c0-jf-b0-77.ucode
+iwlwifi-QuZ-a0-jf-b0-77.ucode
+iwlwifi-so-a0-jf-b0-77.ucode
+# Wi-Fi 6: AX200 (cc, discrete), AX201 / AX101 in the chipset: Comet,
+# Ice, Tiger and Jasper Lake (Qu, QuZ), Alder / Raptor Lake (so), Meteor
+# Lake (ma) and newer (bz).
 iwlwifi-cc-a0-77.ucode
+iwlwifi-Qu-b0-hr-b0-77.ucode
+iwlwifi-Qu-c0-hr-b0-77.ucode
 iwlwifi-QuZ-a0-hr-b0-77.ucode
+iwlwifi-so-a0-hr-b0-89.ucode
+iwlwifi-ma-b0-hr-b0-89.ucode
+iwlwifi-bz-b0-hr-b0-100.ucode
+iwlwifi-bz-b0-hr-b0.pnvm
+# Wi-Fi 6E: AX210 (ty, discrete), AX211 in the chipset: Alder / Raptor
+# Lake (so), Meteor Lake (ma) and newer (bz); gf4 is the dual-radio AX411.
 iwlwifi-ty-a0-gf-a0-89.ucode
 iwlwifi-ty-a0-gf-a0.pnvm
 iwlwifi-so-a0-gf-a0-89.ucode
 iwlwifi-so-a0-gf-a0.pnvm
+iwlwifi-so-a0-gf4-a0-89.ucode
+iwlwifi-so-a0-gf4-a0.pnvm
+iwlwifi-ma-b0-gf-a0-89.ucode
+iwlwifi-ma-b0-gf-a0.pnvm
+iwlwifi-ma-b0-gf4-a0-89.ucode
+iwlwifi-ma-b0-gf4-a0.pnvm
+iwlwifi-bz-b0-gf-a0-100.ucode
+iwlwifi-bz-b0-gf-a0.pnvm
+# Wi-Fi 7 (iwlmld): BE200 (gl, discrete), and the chipset's BE201 (fm
+# radio) and BE202 (wh radio) (bz).
+iwlwifi-gl-c0-fm-c0-c107.ucode
+iwlwifi-gl-c0-fm-c0.pnvm
+iwlwifi-bz-b0-fm-c0-c107.ucode
+iwlwifi-bz-b0-fm-c0.pnvm
+iwlwifi-bz-b0-wh-b0-c107.ucode
 # Regulatory database (wireless-regdb), so channels and power follow the
 # country the access point announces instead of the restrictive world rules.
 regulatory.db
@@ -64,3 +116,46 @@ intel/ibt-1040-0041.sfi
 intel/ibt-1040-0041.ddc
 intel/ibt-0180-0041.sfi
 intel/ibt-0180-0041.ddc
+
+# Ethernet: Realtek (r8169: RTL8111/8168 gigabit, RTL8125/8126/8127
+# 2.5/5/10G, on most mini PCs; r8152: the RTL8153/8156 USB adapters). Every
+# file the drivers ask for (FIRMWARE_* in r8169_main.c and r8152.c) that
+# linux-firmware ships: without it the NIC still runs, but without the PHY
+# fixes some chips need to hold a link. r8152's 8157 and 8159 aren't in
+# linux-firmware yet.
+rtl_nic/rtl8105e-1.fw
+rtl_nic/rtl8106e-1.fw
+rtl_nic/rtl8106e-2.fw
+rtl_nic/rtl8107e-2.fw
+rtl_nic/rtl8168d-1.fw
+rtl_nic/rtl8168d-2.fw
+rtl_nic/rtl8168e-1.fw
+rtl_nic/rtl8168e-2.fw
+rtl_nic/rtl8168e-3.fw
+rtl_nic/rtl8168f-1.fw
+rtl_nic/rtl8168f-2.fw
+rtl_nic/rtl8168fp-3.fw
+rtl_nic/rtl8168g-2.fw
+rtl_nic/rtl8168g-3.fw
+rtl_nic/rtl8168h-2.fw
+rtl_nic/rtl8402-1.fw
+rtl_nic/rtl8411-1.fw
+rtl_nic/rtl8411-2.fw
+rtl_nic/rtl8125a-3.fw
+rtl_nic/rtl8125b-2.fw
+rtl_nic/rtl8125bp-2.fw
+rtl_nic/rtl8125cp-1.fw
+rtl_nic/rtl8125d-1.fw
+rtl_nic/rtl8125d-2.fw
+rtl_nic/rtl8125k-1.fw
+rtl_nic/rtl8126a-2.fw
+rtl_nic/rtl8126a-3.fw
+rtl_nic/rtl8127a-1.fw
+rtl_nic/rtl9151a-1.fw
+rtl_nic/rtl8153a-2.fw
+rtl_nic/rtl8153a-3.fw
+rtl_nic/rtl8153a-4.fw
+rtl_nic/rtl8153b-2.fw
+rtl_nic/rtl8153c-1.fw
+rtl_nic/rtl8156a-2.fw
+rtl_nic/rtl8156b-2.fw

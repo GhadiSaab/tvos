@@ -46,10 +46,12 @@ CONFIG_USB_NET_AX88179_178A=y
 # --- user drives ---
 CONFIG_FAT_FS=y
 
-# --- Wi-Fi: Intel Wi-Fi 6/6E (AX200, AX201, AX210, AX211). The driver
-# loads before the root fs is mounted, so its firmware is built in (see
-# firmware.list), with the regulatory database and its signature (checked
-# against the key built into cfg80211). ---
+# --- Wi-Fi: Intel, Wireless 7260 to Wi-Fi 7 (iwlmvm; iwlmld for the
+# Wi-Fi 7 BE200/BE201/BE202). The driver loads before the root fs is
+# mounted, so its firmware is built in (see firmware.list), with the
+# regulatory database and its signature (checked against the key built
+# into cfg80211). ---
 CONFIG_WLAN_VENDOR_INTEL=y
 CONFIG_IWLWIFI=y
 CONFIG_IWLMVM=y
+CONFIG_IWLMLD=y
