@@ -25,8 +25,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 use matte_api::rpc::{self, Fault, Request};
-use matte_api::{appd, content, idl, lifecycle, music, notify, player, ui, Connection, Empty};
-use matte_ipc::app::{AppEvent, AppRequest, MusicEvent, Rect};
+use matte_api::{appd, audio, content, idl, lifecycle, music, notify, player, ui, Connection, Empty};
+use matte_ipc::app::{AppEvent, AppRequest, AudioRequest, MusicEvent, Rect};
 
 /// Writes to an app that stops reading may not hold the shell up.
 const WRITE_TIMEOUT: Duration = Duration::from_millis(500);
@@ -167,6 +167,12 @@ struct Streams {
     player: Option<Connection>,
     /// `org.matte.music.v1.Events`, likewise.
     music: Option<Connection>,
+    /// `org.matte.audio.v1.Events`, if it listens: its own thread holds
+    /// the call (`sandbox_audio`), this is what feeds it.
+    audio: Option<std::sync::mpsc::Sender<super::sandbox_audio::News>>,
+    /// Audio news from before it listened: Events and Start come on
+    /// connections of their own, so a Start may be read first.
+    audio_queued: Vec<super::sandbox_audio::News>,
     queued: Vec<AppEvent>,
 }
 
@@ -208,7 +214,11 @@ impl Link {
         let Ok(mut s) = self.streams.lock() else {
             return false;
         };
-        if let AppEvent::PlaybackProgress(_) | AppEvent::PlaybackEnded(_) | AppEvent::Music(_) = e {
+        if let AppEvent::PlaybackProgress(_)
+        | AppEvent::PlaybackEnded(_)
+        | AppEvent::Music(_)
+        | AppEvent::Audio(_) = e
+        {
             return Self::deliver(&mut s, e);
         }
         let is_lifecycle = matches!(e, AppEvent::Open { .. } | AppEvent::Stop);
@@ -312,7 +322,21 @@ impl Link {
                 };
                 send_on(&mut s.music, &ev)
             }
-            // Nothing in v1 for the rest (system news, ...).
+            // To the thread that holds its Events call, which waits for the
+            // player to read the pipe before it sends it.
+            AppEvent::Audio(a) => {
+                match &s.audio {
+                    Some(tx) => {
+                        if tx.send(a.clone()).is_err() {
+                            s.audio = None;
+                        }
+                    }
+                    None if s.audio_queued.len() < 16 => s.audio_queued.push(a.clone()),
+                    None => {}
+                }
+                true
+            }
+            // Nothing in v1 for the rest (player, system news, ...).
             other => {
                 log::debug!("apps: no v1 event for {other:?}");
                 true
@@ -427,7 +451,7 @@ fn accept_loop(
                 match api.as_str() {
                     "lifecycle" => serve_lifecycle(s, &link, generation, &sink),
                     "ui" => serve_ui(s, &link, generation, size, &sink),
-                    "player" | "content" | "notify" | "music" => {
+                    "player" | "content" | "notify" | "music" | "audio" => {
                         serve_media(s, &api, &link, generation, &sink)
                     }
                     _ => {}
@@ -491,7 +515,8 @@ fn take_stream(
 }
 
 /// `org.matte.player.v1`, `org.matte.content.v1`, `org.matte.notify.v1`,
-/// `org.matte.music.v1` (decisions 0040 and 0061, `sandbox_apis`): one per socket.
+/// `org.matte.music.v1` (decisions 0040 and 0061, `sandbox_apis`) and
+/// `org.matte.audio.v1` (decision 0041, `sandbox_audio`): one per socket.
 fn serve_media(s: UnixStream, api: &str, link: &Link, generation: u64, sink: &Sink) {
     use super::sandbox_apis::{channel, music_request, pictures_dir, play_request, Pictures};
     let mut c = Connection::new(s);
@@ -499,6 +524,7 @@ fn serve_media(s: UnixStream, api: &str, link: &Link, generation: u64, sink: &Si
         "player" => (player::INTERFACE, idl::PLAYER),
         "content" => (content::INTERFACE, idl::CONTENT),
         "music" => (music::INTERFACE, idl::MUSIC),
+        "audio" => (audio::INTERFACE, idl::AUDIO),
         _ => (notify::INTERFACE, idl::NOTIFY),
     };
     let app_dir = Path::new(super::SANDBOXED_APPS).join(&link.id);
@@ -559,6 +585,42 @@ fn serve_media(s: UnixStream, api: &str, link: &Link, generation: u64, sink: &Si
                 }
             }
             player::EVENTS | music::EVENTS => Err(Fault::expected_more()),
+            audio::EVENTS if req.more => {
+                let stream = c
+                    .stream()
+                    .try_clone()
+                    .map_err(|_| Fault::permission_denied());
+                let (tx, rx) = std::sync::mpsc::channel();
+                match (stream, link.streams.lock()) {
+                    (Ok(st), Ok(mut s)) if s.audio.is_none() => {
+                        for n in std::mem::take(&mut s.audio_queued) {
+                            let _ = tx.send(n);
+                        }
+                        s.audio = Some(tx);
+                        drop(s);
+                        // Its pipe couldn't be opened: the shell's stream
+                        // ends too.
+                        let give_up = || to_shell(AppRequest::Audio(AudioRequest::Stop));
+                        super::sandbox_audio::serve_events(Connection::new(st), rx, give_up);
+                        if let Ok(mut s) = link.streams.lock() {
+                            s.audio = None;
+                        }
+                        return;
+                    }
+                    (Ok(_), Ok(_)) => Err(Fault::new(
+                        audio::ERROR_ALREADY_LISTENING,
+                        serde_json::json!({}),
+                    )),
+                    _ => Err(Fault::permission_denied()),
+                }
+            }
+            audio::EVENTS => Err(Fault::expected_more()),
+            audio::START | audio::PAUSE | audio::RESUME | audio::STOP => {
+                super::sandbox_audio::request(&req).and_then(|a| {
+                    to_shell(AppRequest::Audio(a));
+                    ok(&mut c)
+                })
+            }
             content::PUBLISH => req.params::<content::Publish>().and_then(|p| {
                 let mut pics = Pictures::new(
                     &app_dir,
@@ -1343,5 +1405,103 @@ mod tests {
         let e =
             rpc::call::<_, Empty>(&mut n, player::PLAY, &player::Play::default(), &[]).unwrap_err();
         assert!(matches!(e, matte_api::CallError::Remote(_)));
+    }
+
+    #[test]
+    fn audio_end_to_end() {
+        use std::io::{Read, Write};
+        let dir = std::env::temp_dir().join(format!("matte-shell-audio-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let link = Arc::new(Link::new("dev.example.music", &dir.join("no-appd")));
+        let (tx, rx) = std::sync::mpsc::channel::<AppRequest>();
+        let tx = Mutex::new(tx);
+        let sink: Sink = Arc::new(move |u: Update| {
+            if let Update::App { req, .. } = u {
+                let _ = tx.lock().unwrap().send(*req);
+            }
+        });
+        let l = UnixListener::bind(dir.join("audio.sock")).unwrap();
+        let (l2, s2) = (link.clone(), sink.clone());
+        std::thread::spawn(move || accept_loop(l, "audio", l2, 7, (1920, 1080, 1.0), s2));
+        let start = audio::Start {
+            rate: 48_000,
+            channels: 2,
+        };
+
+        let mut a = Connection::connect(&dir.join("audio.sock")).unwrap();
+        // What the shell says before the app listens waits for it.
+        link.send(&AppEvent::Audio(matte_ipc::app::AudioEvent::Ended {
+            error: Some("Something else is playing".into()),
+        }));
+
+        let mut events = Connection::connect(&dir.join("audio.sock")).unwrap();
+        rpc::send_call(&mut events, audio::EVENTS, &Empty {}, true, &[]).unwrap();
+        for _ in 0..100 {
+            if link.streams.lock().unwrap().audio.is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let r: rpc::Reply<audio::EventReply> = rpc::recv_reply(&mut events).unwrap();
+        assert_eq!(
+            r.parameters.event.error.as_deref(),
+            Some("Something else is playing")
+        );
+        let mut again = Connection::connect(&dir.join("audio.sock")).unwrap();
+        let e = rpc::call::<_, Empty>(&mut again, audio::EVENTS, &Empty {}, &[]).unwrap_err();
+        assert!(matches!(e, matte_api::CallError::Remote(_)));
+
+        rpc::call::<_, Empty>(&mut a, audio::START, &start, &[]).unwrap();
+        assert_eq!(
+            rx.recv().unwrap(),
+            AppRequest::Audio(AudioRequest::Start {
+                rate: 48_000,
+                channels: 2
+            })
+        );
+        let bad = audio::Start {
+            rate: 1,
+            channels: 2,
+        };
+        let e = rpc::call::<_, Empty>(&mut a, audio::START, &bad, &[]).unwrap_err();
+        assert!(matches!(e, matte_api::CallError::Remote(f) if f.error == audio::ERROR_BAD_FORMAT));
+
+        // The shell made its pipe and opened the player on it.
+        let path = dir.join("audio-7-1.wav");
+        let c = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        link.send(&AppEvent::Audio(matte_ipc::app::AudioEvent::Started {
+            path: path.to_string_lossy().into_owned(),
+        }));
+        let p = path.clone();
+        let player = std::thread::spawn(move || {
+            let mut got = Vec::new();
+            std::fs::File::open(&p)
+                .unwrap()
+                .read_to_end(&mut got)
+                .unwrap();
+            got
+        });
+        let r: rpc::Reply<audio::EventReply> = rpc::recv_reply(&mut events).unwrap();
+        assert_eq!(r.parameters.event.kind, audio::EventKind::Started);
+        let mut pipe = std::fs::File::from(r.fds.into_iter().next().unwrap());
+        pipe.write_all(&audio::wav_header(48_000, 2)).unwrap();
+        pipe.write_all(&[0, 1, 0, 1]).unwrap();
+        drop(pipe);
+        assert_eq!(player.join().unwrap().len(), 48);
+
+        rpc::call::<_, Empty>(&mut a, audio::PAUSE, &Empty {}, &[]).unwrap();
+        assert_eq!(rx.recv().unwrap(), AppRequest::Audio(AudioRequest::Pause));
+        link.send(&AppEvent::Audio(matte_ipc::app::AudioEvent::Ended {
+            error: None,
+        }));
+        let r: rpc::Reply<audio::EventReply> = rpc::recv_reply(&mut events).unwrap();
+        assert_eq!(r.parameters.event.kind, audio::EventKind::Ended);
+        // Another interface on this socket isn't served.
+        let e =
+            rpc::call::<_, Empty>(&mut a, player::PLAY, &player::Play::default(), &[]).unwrap_err();
+        assert!(matches!(e, matte_api::CallError::Remote(_)));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

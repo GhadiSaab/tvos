@@ -6,6 +6,7 @@ pub mod content;
 pub mod process;
 pub mod sandbox;
 pub mod sandbox_apis;
+pub mod sandbox_audio;
 
 use std::path::{Path, PathBuf};
 use matte_app::manifest::{self, Manifest};
