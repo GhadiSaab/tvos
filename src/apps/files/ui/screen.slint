@@ -66,6 +66,12 @@ export component FilesScreen {
             current: root.drive == i;
             focused: root.active && !root.in-list && root.drive == i;
         }
+        if root.drives.length == 0: NavItem {
+            label: "Back to Home";
+            icon: Icons.chevron-left;
+            current: false;
+            focused: root.active;
+        }
         Rectangle { vertical-stretch: 1; }
     }
 

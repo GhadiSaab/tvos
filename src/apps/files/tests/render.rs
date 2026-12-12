@@ -49,3 +49,22 @@ fn a_drive_and_its_listing() {
         [0xFF, 0xFF, 0xFF]
     );
 }
+
+#[test]
+fn no_drives_has_focus() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("files-render-empty");
+    std::fs::create_dir_all(&dir).unwrap();
+    let out = dir.join("empty.png");
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let status = Command::new(env!("CARGO_BIN_EXE_matte-files"))
+        .args(["--headless", "--data", &dir.join("data").to_string_lossy()])
+        .args(["--script", &format!("shot:{}", out.display())])
+        .env("MATTE_POLICY_DIR", repo.join("policy"))
+        .status()
+        .expect("run matte-files");
+    assert!(status.success());
+    assert_eq!(pixel(&out, 10, 10), [0x0E, 0x0D, 0x0C], "ground");
+    // The "Back to Home" item in the left pane is focused (white).
+    let has_focus = (160..320).any(|y| pixel(&out, 300, y) == [0xFF, 0xFF, 0xFF]);
+    assert!(has_focus, "expected focused Back to Home item in left pane");
+}

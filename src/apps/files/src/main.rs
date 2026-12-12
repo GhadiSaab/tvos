@@ -241,6 +241,7 @@ impl Files {
                 {
                     self.in_list = true;
                 }
+                Action::Ok if self.volumes.is_empty() => self.app.close(),
                 Action::Back => self.app.close(),
                 _ => {}
             }
