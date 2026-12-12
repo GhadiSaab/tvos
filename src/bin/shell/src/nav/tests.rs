@@ -333,9 +333,13 @@ fn live_tv_zaps_and_lists_its_channels() {
     assert_eq!(n.handle(Action::Ok, &c), vec![Effect::Tune(4)]);
     assert_eq!(n.live_guide, None);
     n.handle(Action::Guide, &c);
-    assert_eq!(n.handle(Action::Back, &c), vec![Effect::Moved]);
+    assert_eq!(n.handle(Action::Back, &c), vec![Effect::HideControls]);
     assert_eq!(n.live_guide, None);
-    assert_eq!(n.screen, Screen::Player, "Back closes the list only");
+    assert_eq!(
+        n.screen,
+        Screen::Player,
+        "Back closes the list and hides the banner, leaving the next Back to stop"
+    );
     // Up: the buttons, where the channel keys still zap.
     assert_eq!(
         n.handle(Action::Up, &c),

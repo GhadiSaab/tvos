@@ -40,7 +40,7 @@ impl Nav {
                 }
                 Action::Back | Action::Guide | Action::Menu => {
                     self.live_guide = None;
-                    vec![Effect::Moved]
+                    vec![Effect::HideControls]
                 }
                 Action::Stop => vec![Effect::StopPlayback],
                 _ => vec![],

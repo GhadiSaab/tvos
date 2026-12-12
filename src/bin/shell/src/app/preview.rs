@@ -72,6 +72,7 @@ impl Shell {
                 && self.nav.screen == Screen::App
                 && !self.asleep
                 && self.player.state.is_none()
+                && self.live.session.is_none()
         });
         let playing = self.live.preview.playing.as_ref().map(|(w, _)| w.clone());
         if wanted == playing {
