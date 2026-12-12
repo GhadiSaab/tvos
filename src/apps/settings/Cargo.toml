@@ -26,6 +26,7 @@ matte-display.workspace = true
 matte-input.workspace = true
 matte-watch.workspace = true
 matte-wireguard.workspace = true
+qrcode.workspace = true
 
 [build-dependencies]
 matte-app-build.workspace = true

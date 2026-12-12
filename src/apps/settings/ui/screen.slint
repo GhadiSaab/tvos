@@ -46,6 +46,29 @@ component SubtitlePreview {
     }
 }
 
+// A QR code a phone reads (Tailscale's sign-in address), large and sharp:
+// one pixel a module in `code`, enlarged without smoothing.
+component Code {
+    in property <image> code;
+    height: 344px;
+    HorizontalLayout {
+        padding-left: 28px;
+        padding-bottom: 24px;
+        alignment: start;
+        Rectangle {
+            width: 320px;
+            border-radius: Theme.radius-tile;
+            background: #FFFFFF;
+            Image {
+                width: 304px;
+                height: 304px;
+                source: root.code;
+                image-rendering: pixelated;
+            }
+        }
+    }
+}
+
 export component SettingsScreen {
     in property <[NavEntry]> categories;
     in property <int> category;
@@ -59,6 +82,8 @@ export component SettingsScreen {
     in property <float> preview-scale: 1;
     in property <color> preview-colour: white;
     in property <int> preview-background;
+    in property <int> code-row: -1;
+    in property <image> code;
     // Bottom of the focused row in the list, reported by the row itself
     // (rows wrap their descriptions, so only the layout knows heights).
     property <length> focus-bottom;
@@ -182,6 +207,9 @@ export component SettingsScreen {
                             scale: root.preview-scale;
                             colour: root.preview-colour;
                             background: root.preview-background;
+                        }
+                        if i == root.code-row: Code {
+                            code: root.code;
                         }
                         ListRow {
                             label: r.label;

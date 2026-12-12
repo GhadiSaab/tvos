@@ -474,6 +474,8 @@ pub fn step(s: &mut Settings, step: &str) -> bool {
             s.vpn_kill_switch = vec!["00000002".into()];
         });
         s.update(Update::Net(Some(net)));
+    } else if let Some(what) = step.strip_prefix("tailscale-demo:") {
+        s.tailscale_demo(what);
     } else if step == "vpn-stats" {
         s.vpn_demo_stats();
     } else if let Some(path) = step.strip_prefix("vpn-file:") {

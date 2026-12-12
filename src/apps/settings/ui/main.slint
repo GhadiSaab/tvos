@@ -31,6 +31,10 @@ export component SettingsWindow inherits Window {
     in property <float> preview-scale: 1;
     in property <color> preview-colour: white;
     in property <int> preview-background;
+    // Tailscale's sign-in code (decision 0059): above row `code-row` (-1:
+    // none).
+    in property <int> code-row: -1;
+    in property <image> code;
     // The first setup (decision 0045): its own screen, the rows above.
     in property <bool> setup;
     in property <string> setup-icon;
@@ -82,6 +86,8 @@ export component SettingsWindow inherits Window {
             preview-scale: root.preview-scale;
             preview-colour: root.preview-colour;
             preview-background: root.preview-background;
+            code-row: root.code-row;
+            code: root.code;
         }
     }
     Rectangle {

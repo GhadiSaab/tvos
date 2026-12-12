@@ -100,6 +100,8 @@ slint-build = "=1.19.1"
 fontique = { version = "0.12", default-features = false, features = ["fontconfig-dlopen"] }
 image = { version = "0.25", default-features = false, features = ["webp", "jpeg", "png"] }
 png = "0.17"
+# Tailscale's sign-in address, as a code a phone reads (Settings, decision 0059).
+qrcode = { version = "0.14", default-features = false }
 drm = "0.15"
 # drm's own raw ioctls: framebuffers of formats drm-fourcc doesn't name (P030).
 drm-ffi = "0.9"

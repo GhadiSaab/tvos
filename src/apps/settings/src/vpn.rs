@@ -1,5 +1,7 @@
 //! Network & internet > VPN, a page of its own (decision 0032): the
 //! WireGuard configurations netd has saved, and adding one, from a file on a USB drive or typed.
+//! Tailscale is one of the VPNs too, added from the same place
+//! (tailscale.rs, decision 0059).
 //! Both ways end on the same page, which says what the VPN does before
 //! anything is saved. A saved one is changed field by field; its keys stay
 //! in netd, so they can be replaced but not seen.
@@ -29,6 +31,8 @@ pub enum VpnPage {
     Edit(String),
     /// What the one in use has carried.
     Stats(String),
+    /// Tailscale's: downloading, signing in, the tailnet.
+    Tailscale,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,13 +145,7 @@ impl Field {
 }
 
 /// VPNs the box doesn't have yet, shown where they will be added.
-const NOT_YET: [(&str, &str); 2] = [
-    ("OpenVPN", "From a provider's or a company's .ovpn file."),
-    (
-        "Tailscale",
-        "Your own devices, by signing in to your account.",
-    ),
-];
+const NOT_YET: [(&str, &str); 1] = [("OpenVPN", "From a provider's or a company's .ovpn file.")];
 
 /// How often the statistics on screen are read.
 const STATS_EVERY: Duration = Duration::from_secs(2);
@@ -236,6 +234,10 @@ pub struct VpnUi {
     /// And its preshared key is to be removed.
     drop_preshared: bool,
     readings: Readings,
+    /// Tailscale is being downloaded to be used.
+    pub tailscale_connect: bool,
+    /// Its sign-in code, and the address it is of.
+    pub code: Option<(String, slint::Image)>,
 }
 
 impl VpnUi {
@@ -438,6 +440,20 @@ impl Settings {
         self.vpn_status()?.profiles.iter().find(|p| p.id == id)
     }
 
+    /// A VPN's name: a saved one's, or Tailscale.
+    pub(super) fn vpn_name(&self, id: &str) -> Option<String> {
+        match id {
+            TAILSCALE => self.tailscale_added().then(|| "Tailscale".into()),
+            _ => self.vpn_profile(id).map(|p| p.name.clone()),
+        }
+    }
+
+    /// Tailscale's page, over the list.
+    pub(super) fn vpn_open_tailscale(&mut self) {
+        self.back_to_vpn_list();
+        self.open_vpn_page(VpnPage::Tailscale);
+    }
+
     fn open_vpn_page(&mut self, p: VpnPage) {
         self.vpn.pages.push(p);
         self.nav.open_sub_page();
@@ -473,6 +489,7 @@ impl Settings {
                 .vpn_profile(id)
                 .map_or_else(|| "Edit".into(), |p| format!("Edit {}", p.name)),
             VpnPage::List => "VPN".into(),
+            VpnPage::Tailscale => "Tailscale".into(),
             VpnPage::Add => "Add a VPN".into(),
             VpnPage::Usb => "From a USB drive".into(),
             VpnPage::Type => "Type it in".into(),
@@ -487,7 +504,7 @@ impl Settings {
     // ------------------------------------------------------------ rows ----
 
     /// What a saved VPN is doing: its value, colour and, if it fails, why.
-    fn vpn_state(&self, id: &str) -> (&'static str, i32, Option<String>) {
+    pub(super) fn vpn_state(&self, id: &str) -> (&'static str, i32, Option<String>) {
         let on = self.store.get().vpn_active.as_deref() == Some(id);
         let s = self
             .vpn_status()
@@ -498,7 +515,13 @@ impl Settings {
             VpnBlocked::Networks => Some("Its networks are blocked until it connects."),
             VpnBlocked::Internet => Some("The internet is blocked until it connects."),
         };
+        let sign_in = s.is_some_and(|s| s.tailscale.login_url.is_some());
         match (on, s.map(|s| &s.state)) {
+            (true, Some(VpnState::Connecting)) if id == TAILSCALE && sign_in => (
+                "Sign-in needed",
+                tone::WARNING,
+                Some("Scan the code on Tailscale's page with your phone.".into()),
+            ),
             (false, None | Some(VpnState::Off)) => ("Off", tone::NORMAL, None),
             (false, _) => ("Disconnecting…", tone::NORMAL, None),
             (true, None | Some(VpnState::Off | VpnState::Connecting)) => {
@@ -529,10 +552,14 @@ impl Settings {
 
     /// The row of Network & internet that opens the VPN page.
     pub(super) fn vpn_row(&self, rows: &mut Rows, ui: &SettingsWindow) {
-        let Some(s) = self.vpn_status() else { return };
+        if self.vpn_status().is_none() {
+            return;
+        }
         let active = self.store.get().vpn_active.as_deref();
-        let used = s.profiles.iter().find(|p| Some(p.id.as_str()) == active);
-        let (value, t, why) = used.map_or(("Off", tone::NORMAL, None), |p| self.vpn_state(&p.id));
+        let used = active.and_then(|id| Some((id, self.vpn_name(id)?)));
+        let (value, t, why) = used
+            .as_ref()
+            .map_or(("Off", tone::NORMAL, None), |(id, _)| self.vpn_state(id));
         let r = rows.push(RowId::VpnOpen(VpnPage::List), "VPN", value);
         r.busy = value.ends_with('…');
         r.header = "VPN".into();
@@ -540,7 +567,7 @@ impl Settings {
         r.tone = t;
         r.description = match (used, why) {
             (_, Some(why)) => why,
-            (Some(p), None) => p.name.clone(),
+            (Some((_, name)), None) => name.clone(),
             (None, None) => "Reach a private network from this box.".into(),
         }
         .into();
@@ -568,10 +595,28 @@ impl Settings {
                 .unwrap_or_else(|| format!("WireGuard · {}{start}", p.endpoint))
                 .into();
         }
+        if let Some(t) = s.tailscale.version.as_ref().map(|_| &s.tailscale) {
+            let (value, tone, why) = self.vpn_state(TAILSCALE);
+            let r = rows.push(RowId::Vpn(TAILSCALE.into()), "Tailscale", value);
+            r.busy = value.ends_with('…');
+            r.header = header.take().unwrap_or_default().into();
+            r.icon = icon("lock", ui);
+            r.tone = tone;
+            let start = match self.store.get().vpn_at_startup.as_deref() {
+                Some(TAILSCALE) => " · Connects at startup",
+                _ => "",
+            };
+            r.description = why
+                .unwrap_or_else(|| match &t.account {
+                    Some(a) => format!("Tailscale · {a}{start}"),
+                    None => format!("Tailscale · Signed out{start}"),
+                })
+                .into();
+        }
         let r = rows.push(RowId::VpnAdd, "Add a VPN", "");
         r.kind = kind::ACTION;
         r.icon = icon("plus", ui);
-        r.description = "WireGuard, from a file on a USB drive or typed in.".into();
+        r.description = "WireGuard or Tailscale.".into();
     }
 
     pub(super) fn vpn_rows(
@@ -593,6 +638,7 @@ impl Settings {
                 r.icon = icon("keyboard", ui);
                 r.description =
                     "The keys and addresses, with the remote or a keyboard plugged in.".into();
+                self.tailscale_add_rows(&mut rows, ui);
                 // Their place, until they exist: nothing happens on OK.
                 for (n, (name, what)) in NOT_YET.into_iter().enumerate() {
                     let r = rows.info(name, "Not supported yet");
@@ -618,6 +664,7 @@ impl Settings {
                 }
             },
             VpnPage::Stats(id) => self.vpn_stats_rows(id, &mut rows),
+            VpnPage::Tailscale => self.tailscale_rows(&mut rows, ui),
             VpnPage::Edit(id) => {
                 self.vpn_field_rows(&mut rows);
                 let r = rows.push(RowId::VpnSaveEdit(id.clone()), "Save changes", "");
@@ -709,21 +756,7 @@ impl Settings {
             })
             .into();
         r.tone = t;
-        let start = self.store.get().vpn_at_startup.as_deref();
-        let other = start.filter(|s| *s != id).and_then(|s| self.vpn_profile(s));
-        let r = rows.push(RowId::VpnAtStartup(id.into()), "Connect at startup", "");
-        r.kind = kind::SWITCH;
-        r.on = start == Some(id);
-        r.description = match other {
-            _ if r.on => "Used each time the box starts, even if it was off before.".into(),
-            Some(o) => format!(
-                "{} connects at startup now; this one would instead.",
-                o.name
-            ),
-            None => "Off: after a restart, it is used only once you turn it on.".into(),
-        }
-        .into();
-        let at_startup = r.on;
+        let at_startup = self.vpn_at_startup_row(id, rows);
         self.kill_switch_row(p, at_startup, rows);
         let r = rows.push(RowId::VpnEdit(id.into()), "Edit", "");
         r.kind = kind::ACTION;
@@ -741,6 +774,22 @@ impl Settings {
         r.kind = kind::ACTION;
         r.tone = tone::DANGER;
         r.description = "Deletes its keys from the box.".into();
+    }
+
+    /// Its *Connect at startup*; whether it is on.
+    pub(super) fn vpn_at_startup_row(&self, id: &str, rows: &mut Rows) -> bool {
+        let start = self.store.get().vpn_at_startup.as_deref();
+        let other = start.filter(|s| *s != id).and_then(|s| self.vpn_name(s));
+        let r = rows.push(RowId::VpnAtStartup(id.into()), "Connect at startup", "");
+        r.kind = kind::SWITCH;
+        r.on = start == Some(id);
+        r.description = match other {
+            _ if r.on => "Used each time the box starts, even if it was off before.".into(),
+            Some(o) => format!("{o} connects at startup now; this one would instead."),
+            None => "Off: after a restart, it is used only once you turn it on.".into(),
+        }
+        .into();
+        r.on
     }
 
     fn kill_switch_row(&self, p: &VpnProfile, at_startup: bool, rows: &mut Rows) {
@@ -863,7 +912,11 @@ impl Settings {
     }
 
     pub(super) fn vpn_remove_page(&self, id: &str) -> ChoicePage {
-        let name = self.vpn_profile(id).map_or("this VPN", |p| p.name.as_str());
+        let name = self.vpn_name(id).unwrap_or_else(|| "this VPN".into());
+        let intro = match id {
+            TAILSCALE => "Signs out, and deletes Tailscale.",
+            _ => "Its keys are deleted.",
+        };
         let opt = |label: &str, description: &str, value| ChoiceOption {
             label: label.into(),
             description: description.into(),
@@ -872,7 +925,7 @@ impl Settings {
         };
         ChoicePage {
             title: format!("Remove {name}?"),
-            intro: "Its keys are deleted.".into(),
+            intro: intro.into(),
             options: vec![
                 opt("Cancel", "", ChoiceValue::Cancel),
                 opt("Remove", "", ChoiceValue::VpnRemove),
@@ -886,6 +939,7 @@ impl Settings {
     /// OK on one of the VPN rows.
     pub(super) fn vpn_activate(&mut self, id: RowId) -> std::io::Result<()> {
         match id {
+            RowId::Vpn(id) if id == TAILSCALE => self.open_vpn_page(VpnPage::Tailscale),
             RowId::Vpn(id) => self.open_vpn_page(VpnPage::Saved(id)),
             RowId::VpnAdd => {
                 self.vpn.forget();
@@ -1088,10 +1142,11 @@ impl Settings {
     }
 
     pub(super) fn vpn_remove(&mut self, id: String) -> std::io::Result<()> {
-        let name = self
-            .vpn_profile(&id)
-            .map_or_else(|| "VPN".into(), |p| p.name.clone());
-        self.net_request(NetRequest::VpnRemove { id: id.clone() });
+        let name = self.vpn_name(&id).unwrap_or_else(|| "VPN".into());
+        self.net_request(match id.as_str() {
+            TAILSCALE => NetRequest::TailscaleRemove,
+            _ => NetRequest::VpnRemove { id: id.clone() },
+        });
         self.back_to_vpn_list();
         self.flash(format!("{name} removed"), 1);
         self.store.update(move |s| {

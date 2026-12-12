@@ -22,6 +22,7 @@ mod net;
 mod rows;
 mod services;
 mod setup;
+mod tailscale;
 mod vpn;
 
 slint::include_modules!();
@@ -292,6 +293,8 @@ pub fn icon(name: &str, ui: &SettingsWindow) -> SharedString {
         "grid" => i.get_grid(),
         "lock" => i.get_lock(),
         "plus" => i.get_plus(),
+        "download" => i.get_download(),
+        "phone" => i.get_phone(),
         "check-circle" => i.get_check_circle(),
         _ => SharedString::new(),
     }
@@ -553,7 +556,10 @@ impl Settings {
     /// on the same item.
     pub fn update(&mut self, u: Update) {
         self.keep_focus(|s| match u {
-            Update::Net(n) => s.net = n,
+            Update::Net(n) => {
+                s.net = n;
+                s.tailscale_status_changed();
+            }
             Update::Bt(b) => s.bt = b,
             Update::Audio(a) => s.audio = a,
             Update::Services(list) => s.init_services = list,
@@ -796,6 +802,14 @@ impl Settings {
             SubtitleBackground::SemiTransparent => 2,
             SubtitleBackground::Black => 3,
         });
+        // Tailscale's sign-in code, above its row.
+        match self.tailscale_code(&ids) {
+            Some((row, code)) => {
+                ui.set_code_row(row as i32);
+                ui.set_code(code);
+            }
+            None => ui.set_code_row(-1),
+        }
         self.rows = ids;
         if self.nav.screen == Screen::Choice {
             self.sync_choice(&ui);

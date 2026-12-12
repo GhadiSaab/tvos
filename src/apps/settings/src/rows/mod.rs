@@ -78,6 +78,8 @@ pub(super) enum RowId {
     VpnSave {
         connect: bool,
     },
+    /// One of Tailscale's own rows.
+    Tailscale(crate::tailscale::TailscaleAction),
     /// A paired Bluetooth device (its address): opens its page.
     BtDevice(String),
     /// On the open device's page.
@@ -484,6 +486,7 @@ impl Settings {
             | RowId::VpnDropPreshared
             | RowId::VpnSaveEdit(_)
             | RowId::VpnSave { .. }) => self.vpn_activate(id),
+            RowId::Tailscale(a) => self.tailscale_activate(a),
             RowId::BtDevice(address) => {
                 self.bt_page = Some(BtPage::Device(address));
                 self.nav.open_sub_page();
