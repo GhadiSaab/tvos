@@ -1,0 +1,44 @@
+# Sound an app makes itself, for sandboxed apps (decision 0041): the
+# system player plays it, without its screen, while the app stays on
+# screen. On /run/matte/audio.sock, when the manifest's min_api names
+# "audio".
+#
+# The stream is the app on top's only. It ends when the app stops it or
+# closes its pipe, leaves the top (Back, Home, another app), or when
+# anything else plays (a video, another app's sound).
+interface org.matte.audio.v1
+
+# The stream: started gives the pipe to write into, once the player reads
+# it, as this reply's fd 0 (write only, blocking); ended says it is over
+# (error: why, for the viewer; none when the app stopped it or left).
+#
+# The pipe takes a WAV header (RIFF, PCM, 16 bits, the rate and channels
+# given to Start, sizes 0xFFFFFFFF), then S16LE samples, interleaved.
+# Writes wait while the player holds enough (250 ms): that paces the app.
+# A write that fails (EPIPE) means nothing reads it any more: the stream
+# is over. Closing it ends the stream too.
+type Event (
+  kind: (started, ended),
+  error: ?string
+)
+
+# Start a stream, in place of the app's own if it had one. What comes of
+# it is an event: started, or ended with why it can't play (not on screen,
+# something else plays). Events says it: what comes before the app calls
+# Events waits for it.
+method Start(rate: int, channels: int) -> ()
+
+# Hold the sound where it is, and go on. A skip or a seek is a new Start:
+# what was queued is dropped with the old stream.
+method Pause() -> ()
+method Resume() -> ()
+
+# End the stream.
+method Stop() -> ()
+
+# Events: call with "more", once.
+method Events() -> (event: Event)
+
+# rate is 8000 to 192000 Hz, channels 1 to 8.
+error BadFormat (rate: int, channels: int)
+error AlreadyListening ()

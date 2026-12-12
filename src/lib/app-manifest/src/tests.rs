@@ -185,6 +185,36 @@ fn network_permission_adds_no_socket() {
 }
 
 #[test]
+fn audio_comes_with_min_api() {
+    let m = parse(&with(
+        "min_api",
+        serde_json::json!({ "ui": 1, "lifecycle": 1, "audio": 1 }),
+    ))
+    .unwrap();
+    assert_eq!(
+        m.apis(),
+        vec![Api::Ui, Api::Lifecycle, Api::Storage, Api::Audio]
+    );
+    assert!(Api::Audio.shells());
+    assert!(parse(&with("min_api", serde_json::json!({ "audio": 2 }))).is_err());
+}
+
+#[test]
+fn json_schema_lists_every_served_api() {
+    let schema: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../docs/apps/oci-manifest.schema.json"
+    ))
+    .unwrap();
+    let apis = schema["properties"]["min_api"]["properties"]
+        .as_object()
+        .unwrap();
+    assert_eq!(apis.len(), SERVED_APIS.len());
+    for (name, version) in SERVED_APIS {
+        assert_eq!(apis[*name]["const"], *version, "{name}");
+    }
+}
+
+#[test]
 fn json_schema_is_valid_json_and_names_every_key() {
     let schema: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../docs/apps/oci-manifest.schema.json"

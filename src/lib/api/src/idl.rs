@@ -13,6 +13,7 @@ pub const CONTENT: &str = include_str!("../../../../api/org.matte.content.v1.var
 pub const NOTIFY: &str = include_str!("../../../../api/org.matte.notify.v1.varlink");
 pub const APPS: &str = include_str!("../../../../api/org.matte.apps.v1.varlink");
 pub const UPDATE: &str = include_str!("../../../../api/org.matte.update.v1.varlink");
+pub const AUDIO: &str = include_str!("../../../../api/org.matte.audio.v1.varlink");
 
 pub const VARLINK_SERVICE: &str = "interface org.varlink.service
 method GetInfo() -> (vendor: string, product: string, version: string, url: string, interfaces: []string)
