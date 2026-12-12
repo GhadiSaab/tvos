@@ -33,7 +33,7 @@ TXtIx0rJiYfQvIvKpNrubBpAe97uEcEBHhA8tNIUWWms0vGdJmCa67/vsA==
 
 [[apps]]
 id = "dev.ghadisaab.encore"
-source = "github:GhadiSaab/tvos-encore"
+oci = "ghcr.io/ghadisaab/encore"
 name = "Encore"
 summary = "Spotify on the TV, made for the remote"
 description = "Your Spotify music on the TV: Home shelves, search, your library, albums, artists, playlists and podcasts, Now Playing and Up Next, all with the remote. Or pick the TV in Spotify on your phone like any speaker. The sound is Spotify's own Soloist player through Matte's audio. Set up once by scanning a code with your phone, on any network. Music stops when you leave the app."
@@ -51,3 +51,10 @@ screenshots = [
     "https://raw.githubusercontent.com/GhadiSaab/tvos-encore/main/docs/screenshots/setup.png",
 ]
 categories = ["music"]
+# The key GhadiSaab's release workflow signs with (their cosign.pub).
+keys = [{ id = "2026-12", pem = """
+-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAErKHNe3VjpqL86BwwNDov5aBAJE/6
+AIfMozQ0TGFdbHdu+GMSc9twmhkymgTCuB4D7i4l4q42/OsVnX0Ml7c64A==
+-----END PUBLIC KEY-----
+""" }]

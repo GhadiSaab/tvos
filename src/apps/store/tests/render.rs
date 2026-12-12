@@ -98,11 +98,22 @@ fn installs_the_latest_release() {
     assert!(log.contains("store: Install dev.dimmarr.jellyfin"), "{log}");
 }
 
-/// Encore is still an old package: listed all the same, its page says
-/// why instead of offering Install, and nothing is looked up.
+/// An app still listed as an old package (Encore before it moved to an
+/// OCI artifact): listed all the same, its page says why instead of
+/// offering Install, and nothing is looked up.
 #[test]
 fn shows_an_app_that_cant_be_installed() {
-    let (p, log) = render("unavailable", "right ok ok");
+    let official = std::fs::read_to_string(repo_root().join("matte-repo.toml")).unwrap();
+    let old = official.replace(
+        "oci = \"ghcr.io/ghadisaab/encore\"",
+        "source = \"github:GhadiSaab/tvos-encore\"",
+    );
+    assert_ne!(old, official, "Encore's oci line");
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("store-render-old");
+    std::fs::create_dir_all(&dir).unwrap();
+    let index = dir.join("matte-repo.toml");
+    std::fs::write(&index, old).unwrap();
+    let (p, log) = render_index("unavailable", &index, "right ok ok");
     assert!(!log.contains("looking up dev.ghadisaab.encore"), "{log}");
     assert!(!log.contains("store: Install"), "{log}");
     assert_ne!(pixel(&p, BUTTON_1.0, BUTTON_1.1), WHITE, "no Install");

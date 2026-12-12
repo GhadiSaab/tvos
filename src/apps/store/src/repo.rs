@@ -540,6 +540,12 @@ mod tests {
             .find(|a| a.id == "dev.dimmarr.jellyfin")
             .expect("Jellyfin is listed");
         assert!(matches!(&j.source, Source::Oci(r) if r.starts_with("ghcr.io/dimmarr/")));
+        let e = i
+            .apps
+            .iter()
+            .find(|a| a.id == "dev.ghadisaab.encore")
+            .expect("Encore is listed");
+        assert_eq!(e.source, Source::Oci("ghcr.io/ghadisaab/encore".into()));
     }
 
     #[test]
