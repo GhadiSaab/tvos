@@ -66,6 +66,10 @@ mode = "0700"
 path = "/data/bluetooth"
 mode = "0700"
 
+[[dir]]
+path = "/data/bluealsa"
+mode = "0700"
+
 # The shell goes first so the splash is on screen within the first second.
 [[service]]
 name = "shell"
