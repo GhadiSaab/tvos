@@ -21,6 +21,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
+name = "matte-api"
+version = "0.2.0"
+dependencies = [
+ "libc",
+ "log",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "matte-sdk"
+version = "0.2.0"
+dependencies = [
+ "libc",
+ "log",
+ "matte-api",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -103,27 +124,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
-]
-
-[[package]]
-name = "matte-api"
-version = "0.1.0"
-dependencies = [
- "libc",
- "log",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "matte-sdk"
-version = "0.1.0"
-dependencies = [
- "libc",
- "log",
- "serde",
- "serde_json",
- "matte-api",
 ]
 
 [[package]]

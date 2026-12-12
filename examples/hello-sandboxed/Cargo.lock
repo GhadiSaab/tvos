@@ -1317,9 +1317,9 @@ name = "hello-sandboxed"
 version = "1.0.0"
 dependencies = [
  "fontique",
- "slint",
  "matte-app-build",
  "matte-sdk",
+ "slint",
 ]
 
 [[package]]
@@ -2190,6 +2190,34 @@ checksum = "5c463f9c428b7fc5ec885dcd39ce4aa61e29111d0e33483f6f98c74e89d8621e"
 dependencies = [
  "lyon_geom",
  "num-traits",
+]
+
+[[package]]
+name = "matte-api"
+version = "0.2.0"
+dependencies = [
+ "libc",
+ "log",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "matte-app-build"
+version = "0.2.0"
+dependencies = [
+ "slint-build",
+]
+
+[[package]]
+name = "matte-sdk"
+version = "0.2.0"
+dependencies = [
+ "libc",
+ "log",
+ "matte-api",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -3943,34 +3971,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "db97caf9d906fbde555dd62fa95ddba9eecfd14cb388e4f491a66d74cd5fb79a"
 dependencies = [
  "once_cell",
-]
-
-[[package]]
-name = "matte-api"
-version = "0.1.0"
-dependencies = [
- "libc",
- "log",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "matte-app-build"
-version = "0.1.0"
-dependencies = [
- "slint-build",
-]
-
-[[package]]
-name = "matte-sdk"
-version = "0.1.0"
-dependencies = [
- "libc",
- "log",
- "serde",
- "serde_json",
- "matte-api",
 ]
 
 [[package]]
