@@ -3523,6 +3523,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "matte-tailscale"
+version = "0.2.0"
+dependencies = [
+ "flate2",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tar",
+]
+
+[[package]]
 name = "matte-tv"
 version = "0.2.0"
 dependencies = [

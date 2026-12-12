@@ -1,0 +1,133 @@
+{
+	"Version": "1.106.5-t051131ddb-g8132bfeb0",
+	"TUN": true,
+	"BackendState": "Running",
+	"HaveNodeKey": true,
+	"AuthURL": "",
+	"TailscaleIPs": [
+		"100.64.0.2",
+		"fd7a:115c:a1e0::2"
+	],
+	"Self": {
+		"ID": "2",
+		"NodeID": 2,
+		"PublicKey": "nodekey:f76c53d4cbfed6f15b246503e618e69366ec9e86d3a874d10f7bc506745bf326",
+		"HostName": "matte",
+		"DNSName": "matte.spike.test.",
+		"OS": "linux",
+		"UserID": 1,
+		"TailscaleIPs": [
+			"100.64.0.2",
+			"fd7a:115c:a1e0::2"
+		],
+		"AllowedIPs": [
+			"100.64.0.2/32",
+			"fd7a:115c:a1e0::2/128"
+		],
+		"Addrs": [
+			"192.168.50.2:41641"
+		],
+		"CurAddr": "",
+		"Relay": "spike",
+		"PeerRelay": "",
+		"RxBytes": 0,
+		"TxBytes": 0,
+		"Created": "2026-12-12T11:34:55.25459513Z",
+		"LastWrite": "0001-01-01T00:00:00Z",
+		"LastSeen": "0001-01-01T00:00:00Z",
+		"LastHandshake": "0001-01-01T00:00:00Z",
+		"Online": true,
+		"ExitNode": false,
+		"ExitNodeOption": false,
+		"Active": false,
+		"PeerAPIURL": [
+			"http://100.64.0.2:46590",
+			"http://[fd7a:115c:a1e0::2]:47166"
+		],
+		"TaildropTarget": 0,
+		"NoFileSharingReason": "",
+		"Capabilities": [
+			"HTTPS://TAILSCALE.COM/s/DEPRECATED-NODE-CAPS#see-https://github.com/tailscale/tailscale/issues/11508",
+			"default-auto-update",
+			"https://tailscale.com/cap/file-sharing",
+			"https://tailscale.com/cap/is-admin",
+			"https://tailscale.com/cap/ssh",
+			"ssh-env-vars"
+		],
+		"CapMap": {
+			"default-auto-update": [
+				false
+			],
+			"https://tailscale.com/cap/file-sharing": [],
+			"https://tailscale.com/cap/is-admin": [],
+			"https://tailscale.com/cap/ssh": [],
+			"ssh-env-vars": []
+		},
+		"InNetworkMap": true,
+		"InMagicSock": false,
+		"InEngine": false
+	},
+	"Health": [
+		"writing to \"/etc/resolv.pre-tailscale-backup.conf\" in rename of \"/etc/resolv.conf\": open /etc/resolv.pre-tailscale-backup.conf: permission denied",
+		"Tailscale failed to set the DNS configuration of your device: writing to \"/etc/resolv.pre-tailscale-backup.conf\" in rename of \"/etc/resolv.conf\": open /etc/resolv.pre-tailscale-backup.conf: permission denied"
+	],
+	"MagicDNSSuffix": "spike.test",
+	"CurrentTailnet": {
+		"Name": "192.168.50.1",
+		"StableID": "",
+		"MagicDNSSuffix": "spike.test",
+		"MagicDNSEnabled": true
+	},
+	"CertDomains": null,
+	"ExtraRecords": null,
+	"Peer": {
+		"nodekey:2b32417b0b6bdd48a3e1d6e6561eef9648b2b008803916b5f9caaab299d0f962": {
+			"ID": "1",
+			"NodeID": 1,
+			"PublicKey": "nodekey:2b32417b0b6bdd48a3e1d6e6561eef9648b2b008803916b5f9caaab299d0f962",
+			"HostName": "peer",
+			"DNSName": "peer.spike.test.",
+			"OS": "linux",
+			"UserID": 1,
+			"TailscaleIPs": [
+				"100.64.0.1",
+				"fd7a:115c:a1e0::1"
+			],
+			"AllowedIPs": [
+				"100.64.0.1/32",
+				"fd7a:115c:a1e0::1/128"
+			],
+			"Addrs": null,
+			"CurAddr": "",
+			"Relay": "spike",
+			"PeerRelay": "",
+			"RxBytes": 0,
+			"TxBytes": 0,
+			"Created": "2026-12-12T11:34:53.181547749Z",
+			"LastWrite": "0001-01-01T00:00:00Z",
+			"LastSeen": "0001-01-01T00:00:00Z",
+			"LastHandshake": "0001-01-01T00:00:00Z",
+			"Online": true,
+			"ExitNode": false,
+			"ExitNodeOption": false,
+			"Active": false,
+			"PeerAPIURL": [
+				"http://100.64.0.1:58436",
+				"http://[fd7a:115c:a1e0::1]:59780"
+			],
+			"TaildropTarget": 1,
+			"NoFileSharingReason": "",
+			"InNetworkMap": true,
+			"InMagicSock": true,
+			"InEngine": false
+		}
+	},
+	"User": {
+		"1": {
+			"ID": 1,
+			"LoginName": "spike",
+			"DisplayName": "spike"
+		}
+	},
+	"ClientVersion": null
+}

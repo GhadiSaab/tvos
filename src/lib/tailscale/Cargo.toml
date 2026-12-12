@@ -1,0 +1,15 @@
+[package]
+name = "matte-tailscale"
+description = "Tailscale for netd: tailscaled's local API, and its download checked and unpacked"
+version.workspace = true
+publish.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+# The download: its SHA-256, and tailscaled taken out of Tailscale's .tgz.
+sha2.workspace = true
+flate2.workspace = true
+tar.workspace = true

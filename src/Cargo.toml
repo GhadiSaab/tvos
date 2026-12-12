@@ -14,6 +14,7 @@ members = [
     "lib/dbus",
     "lib/watch",
     "lib/wireguard",
+    "lib/tailscale",
     "lib/http",
     "lib/storage",
     "lib/picture",
@@ -68,6 +69,7 @@ matte-playback = { path = "lib/playback" }
 matte-dbus = { path = "lib/dbus" }
 matte-watch = { path = "lib/watch" }
 matte-wireguard = { path = "lib/wireguard" }
+matte-tailscale = { path = "lib/tailscale" }
 matte-http = { path = "lib/http" }
 matte-storage = { path = "lib/storage" }
 matte-picture = { path = "lib/picture" }
