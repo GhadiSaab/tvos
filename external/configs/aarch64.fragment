@@ -20,7 +20,7 @@ BR2_LINUX_KERNEL_IMAGE=y
 # asked for so that a build without them fails. The same directory holds
 # a kernel patch (linux/): VCHIQ's bus up before the firmware's decoder
 # registers on it (decision 0053).
-BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_MATTE_PATH)/patches/rpi"
+BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_MATTE_PATH)/patches/common $(BR2_EXTERNAL_MATTE_PATH)/patches/rpi"
 BR2_PACKAGE_LIBDRM=y
 BR2_PACKAGE_LIBUDEV_ZERO=y
 BR2_PACKAGE_FFMPEG_EXTRACONF="--disable-avfilter --disable-avdevice --disable-network --enable-sand --enable-v4l2-request --enable-v4l2-m2m --enable-libudev --enable-libdrm"
