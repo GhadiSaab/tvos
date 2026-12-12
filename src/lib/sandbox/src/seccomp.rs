@@ -229,6 +229,9 @@ const X86_64_ONLY: &[&str] = &[
 const AF_UNIX: u64 = 1;
 const AF_INET: u64 = 2;
 const AF_INET6: u64 = 10;
+const AF_NETLINK: u64 = 16;
+const NETLINK_ROUTE: u64 = 0;
+const SOCK_RAW: u64 = 3;
 const SOCK_STREAM: u64 = 1;
 const SOCK_DGRAM: u64 = 2;
 /// The type bits of socket()'s second argument (SOCK_NONBLOCK and
@@ -278,7 +281,23 @@ pub fn profile(arch: Arch, network: bool) -> Value {
             }
         }
     }
-    // Any other socket() falls to the default (EPERM): AF_NETLINK,
+    // With network, rtnetlink too: getifaddrs() and if_nameindex() ask it
+    // for the interfaces and their addresses, which mDNS and other local
+    // discovery need. Only NETLINK_ROUTE: uevents, sock_diag, generic
+    // netlink stay refused. It can only read: the app shares the host's
+    // network namespace, owned by the initial user namespace, and has no
+    // capability there, so the kernel refuses every change (EPERM). What
+    // it reads, /proc/<pid>/net shows already (decision 0037, known hole).
+    if network {
+        for kind in [SOCK_RAW, SOCK_DGRAM] {
+            rules.push(json!({ "names": ["socket"], "action": "SCMP_ACT_ALLOW",
+                               "args": [arg(0, AF_NETLINK, "SCMP_CMP_EQ"),
+                                        masked(1, SOCK_TYPE_MASK, kind),
+                                        arg(2, NETLINK_ROUTE, "SCMP_CMP_EQ")] }));
+        }
+    }
+    // Any other socket() falls to the default (EPERM): other netlink
+    // protocols, AF_NETLINK without network,
     // AF_PACKET, AF_VSOCK, AF_BLUETOOTH, raw sockets. No unconditional rule
     // for socket here: libseccomp would let it decide alone.
     // clone() without namespace flags; clone3's flags are in memory seccomp

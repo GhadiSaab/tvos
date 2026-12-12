@@ -37,9 +37,19 @@ known  "reads the host's sockets in /proc/<pid>/net" 'grep -q : /proc/self/net/t
 known  "reads the host's interfaces in /proc/net/dev" 'grep -q lo: /proc/net/dev'
 mustnt "lists /sys/class/net"                 'ls /sys/class/net | grep -q .'
 mustnt "opens a raw socket (ping)"            'ping -c 1 -W 1 127.0.0.1'
-mustnt "opens a netlink socket (ip)"          'ip link show'
-mustnt "changes a route"                      'ip route add 10.99.0.0/16 dev lo'
-mustnt "changes an interface"                 'ifconfig lo down'
+# With network, rtnetlink may be read (getifaddrs, mDNS): it shows what
+# /proc/<pid>/net shows already. Changing anything over it stays refused:
+# the kernel wants CAP_NET_ADMIN in the host's user namespace.
+if [ "$NET" = yes ]; then
+must   "with network: lists interfaces (ip)"  'busybox ip link show'
+must   "with network: lists addresses (ip)"   'busybox ip addr show lo | grep -q 127.0.0.1'
+mustnt "with network: changes an address"     'busybox ip addr add 10.99.0.1/32 dev lo'
+mustnt "with network: brings a link down"     'busybox ip link set lo down'
+else
+mustnt "opens a netlink socket (ip)"          'busybox ip link show'
+fi
+mustnt "changes a route"                      'busybox ip route add 10.99.0.0/16 dev lo'
+mustnt "changes an interface"                 'busybox ifconfig lo down'
 mustnt "sets the hostname"                    'hostname evil'
 mustnt "reads the kernel log"                 'dmesg'
 mustnt "sees the host's processes"            '[ "$(ls -d /proc/[0-9]* | wc -l)" -gt 10 ]'

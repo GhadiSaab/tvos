@@ -121,7 +121,7 @@ fn network_families_follow_the_permission() {
     let mut with = families(true);
     with.sort();
     with.dedup();
-    assert_eq!(with, vec![1, 2, 10]); // + AF_INET, AF_INET6
+    assert_eq!(with, vec![1, 2, 10, 16]); // + AF_INET, AF_INET6, AF_NETLINK
                                       // Never raw: every INET rule pins the type to STREAM or DGRAM.
     for r in rules(&seccomp::profile(am::Arch::X86_64, true)) {
         if r["args"][0]["value"] == 2 || r["args"][0]["value"] == 10 {
@@ -129,6 +129,31 @@ fn network_families_follow_the_permission() {
             assert!(t == 1 || t == 2, "{r}");
             assert_eq!(r["args"][1]["value"], 0xf);
         }
+    }
+}
+
+#[test]
+fn netlink_is_rtnetlink_only_and_only_with_network() {
+    let netlink = |net| -> Vec<serde_json::Value> {
+        rules(&seccomp::profile(am::Arch::X86_64, net))
+            .into_iter()
+            .filter(|r| r["args"][0]["value"] == 16)
+            .collect()
+    };
+    assert!(netlink(false).is_empty(), "no netlink without network");
+    let with = netlink(true);
+    assert_eq!(with.len(), 2, "raw and dgram, as glibc and others open it");
+    for r in with {
+        assert_eq!(r["names"], serde_json::json!(["socket"]), "{r}");
+        assert_eq!(r["action"], "SCMP_ACT_ALLOW");
+        // The protocol pinned to NETLINK_ROUTE: no uevents (15), sock_diag
+        // (4), generic netlink (16).
+        assert_eq!(r["args"][2]["index"], 2);
+        assert_eq!(r["args"][2]["op"], "SCMP_CMP_EQ");
+        assert_eq!(r["args"][2]["value"], 0);
+        let t = r["args"][1]["valueTwo"].as_u64().unwrap();
+        assert!(t == 2 || t == 3, "{r}");
+        assert_eq!(r["args"][1]["value"], 0xf);
     }
 }
 

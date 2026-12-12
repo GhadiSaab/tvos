@@ -48,9 +48,11 @@ hand, and is small: crun creates the app's cgroup itself
   `bpf`, `perf_event_open`, keyring calls, `mount` family, `unshare`/
   `setns`/`clone` with namespace flags. `socket()` is allowed for
   `AF_UNIX` only; with `network`, also `AF_INET`/`AF_INET6` with
-  `SOCK_STREAM`/`SOCK_DGRAM` (flags masked). `AF_NETLINK`, `AF_PACKET`,
-  `AF_VSOCK`, `AF_BLUETOOTH`, raw sockets: always refused (`EPERM`, the
-  default action). Default action
+  `SOCK_STREAM`/`SOCK_DGRAM` (flags masked), and `AF_NETLINK` with
+  `SOCK_RAW`/`SOCK_DGRAM` and protocol `NETLINK_ROUTE` only (see
+  *Addendum: rtnetlink*). Other netlink protocols, `AF_NETLINK` without
+  `network`, `AF_PACKET`, `AF_VSOCK`, `AF_BLUETOOTH`, raw sockets: always
+  refused (`EPERM`, the default action). Default action
   `ERRNO(EPERM)`, so a library probing a syscall gets an error, not a kill.
 - cgroup v2: `memory.max` = `limits.memory_mib`, `memory.swap.max` = 0,
   `pids.max` = `limits.pids`, `cpu.weight` 100 on screen, 20 frozen.
@@ -101,3 +103,21 @@ netd replaces the file by renaming, which a bind mount of the old one
 would never see. Which servers the file lists (the network's, IPv6's,
 typed in Settings, a VPN's) is decision 0051. Certificates are the app's own (no `/etc/ssl` from the
 host): bundle the roots (`webpki-roots`) or a `cert.pem` in the payload.
+
+## Addendum: rtnetlink with `network`
+
+`getifaddrs()` and `if_nameindex()` ask rtnetlink for the interfaces and
+their addresses, and nothing else gives them: glibc has no fallback, and
+`/sys/class/net` is masked. Without them, mDNS and every other local
+discovery fails (Spotify Connect's Soloist, for one, calls `getifaddrs`
+for its zeroconf). So an app with the `network` permission may open
+`socket(AF_NETLINK, SOCK_RAW or SOCK_DGRAM, NETLINK_ROUTE)`; the protocol
+is pinned, so uevents, `sock_diag` and generic netlink stay refused.
+
+It reads only. The app shares the host's network namespace, which the
+initial user namespace owns, and has no capability there: the kernel
+refuses every `RTM_NEW*`/`RTM_DEL*`/`RTM_SET*` with `EPERM`, whatever
+seccomp says (`tests/apps/escape.sh` checks an address and a link). What
+it reads (links, addresses, routes, neighbours) every process can read
+already in its own `/proc/<pid>/net` (the known hole above), so it opens
+nothing new; a network namespace (O1) would close both.
