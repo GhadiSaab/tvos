@@ -392,6 +392,7 @@ impl Shell {
                 if let Some(ui) = self.ui.upgrade() {
                     ui.set_app_name(entry.manifest.name.as_str().into());
                     ui.set_app_color(data::rgb(entry.manifest.color));
+                    self.set_app_banner(&ui, id);
                     ui.set_app_frame(Default::default());
                     ui.set_app_has_frame(false);
                 }
@@ -489,6 +490,13 @@ impl Shell {
         self.setup_check();
     }
 
+    /// The app's banner on its starting screen, as its tile has it.
+    fn set_app_banner(&self, ui: &AppWindow, id: &str) {
+        let tile = self.apps.tiles.iter().find(|(t, _)| t == id).map(|(_, e)| e);
+        ui.set_app_has_banner(tile.is_some_and(|e| e.has_picture));
+        ui.set_app_banner(tile.map(|e| e.picture.clone()).unwrap_or_default());
+    }
+
     /// The app on top changed: show its last frame.
     fn after_apps_changed(&mut self) {
         if let (Some(ui), Some(r)) = (self.ui.upgrade(), self.apps.running.last()) {
@@ -498,6 +506,7 @@ impl Shell {
                 ui.set_app_name(a.manifest.name.as_str().into());
                 ui.set_app_color(data::rgb(a.manifest.color));
             }
+            self.set_app_banner(&ui, &r.id);
         }
         self.audio_follow_top();
         self.system_news();

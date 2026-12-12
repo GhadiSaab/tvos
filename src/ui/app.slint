@@ -83,6 +83,9 @@ export component AppWindow inherits Window {
     in property <bool> app-has-frame;
     in property <string> app-name;
     in property <color> app-color;
+    // Its banner, for the tile while it starts (else its colour).
+    in property <image> app-banner;
+    in property <bool> app-has-banner;
     // Live TV's preview (decision 0034): a channel's picture over the app's
     // frame, where the app asked (on the 1920x1080 stage).
     in property <bool> preview-shown;
@@ -250,7 +253,14 @@ export component AppWindow inherits Window {
                             width: 208px;
                             height: 117px;
                             border-radius: Theme.radius-tile;
+                            clip: true;
                             background: root.app-color;
+                            if root.app-has-banner: Image {
+                                width: parent.width;
+                                height: parent.height;
+                                source: root.app-banner;
+                                image-fit: cover;
+                            }
                         }
                     }
                     Text {
