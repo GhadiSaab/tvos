@@ -7,7 +7,8 @@ to 0039) on the real thing: kernel, crun, cgroups, Landlock, fs-verity.
      layout with the repository file's key, onto fs-verity payloads,
   3. the escape probes run in their container: every probe passes,
   4. the shell lists the sandboxed app, launches it through appd from
-     Home, its frames reach the screen, Back closes it,
+     Home, its frames reach the screen, its tone (org.matte.audio.v1)
+     plays, Back closes it and ends the sound,
   5. listening sockets are audited (abstract and network listeners).
 
 usage: tools/qemu-apps.py <images-dir> <out-dir>
@@ -39,7 +40,8 @@ import importlib.util
 spec = importlib.util.spec_from_file_location("smoke_helpers", os.path.join(os.path.dirname(__file__), "qemu-smoke.py"))
 src = open(spec.origin).read()
 helpers = src[src.index("def check("):src.index("def install_jellyfin")]
-ns = {"OUT": OUT, "SERIAL": SERIAL, "failures": failures}
+# GPU: the smoke test's --gpu, which `shot` reads; this test runs without.
+ns = {"OUT": OUT, "SERIAL": SERIAL, "failures": failures, "GPU": None}
 exec("import json, os, re, socket, subprocess, time\n" + helpers, ns)
 check, Qmp, mark, wait_for, wait_re, serial_text = (
     ns["check"], ns["Qmp"], ns["mark"], ns["wait_for"], ns["wait_re"], ns["serial_text"])
@@ -61,11 +63,21 @@ DATA = os.path.join(OUT, "data.ext4")
 with open(DATA, "wb") as f:
     f.truncate(600 * 1024 * 1024)
 # A data partition from before sandboxed apps (no verity, quota or project
-# feature): init adds them at boot (decision 0038).
-subprocess.run([os.path.join(HOST, "mkfs.ext4"), "-F", "-q", "-L", "data", DATA], check=True)
+# feature): init adds them at boot (decision 0038). Set up already
+# (decision 0045): Home comes up, not setup, and the keys below reach it.
+SEED = os.path.join(OUT, "data-seed")
+os.makedirs(SEED, exist_ok=True)
+with open(os.path.join(SEED, "settings.toml"), "w") as f:
+    f.write("setup_version = 1\n")
+subprocess.run([os.path.join(HOST, "mkfs.ext4"), "-F", "-q", "-L", "data", "-d", SEED, DATA], check=True)
 if os.path.exists(QMP):
     os.remove(QMP)
-qemu = subprocess.Popen([os.path.join(IMAGES, "run-qemu.sh"), "headless", "--qmp", QMP, "--data", DATA],
+# What the guest plays, recorded: OCI Hello's tone must be in it.
+SOUND = os.path.join(OUT, "sound.wav")
+if os.path.exists(SOUND):
+    os.remove(SOUND)
+qemu = subprocess.Popen([os.path.join(IMAGES, "run-qemu.sh"), "headless", "--qmp", QMP, "--data", DATA,
+                         "--audio", f"wav,path={SOUND}"],
                         stdin=subprocess.PIPE, stdout=open(SERIAL, "w"), stderr=subprocess.STDOUT)
 
 
@@ -122,12 +134,12 @@ try:
     passes = len(re.findall(r"^PASS ", text, re.M))
     check("escape: 0 failures" in text, f"escape probes: all {passes} pass in the real sandbox")
 
-    # A new data partition opens setup (decision 0045); qemu-smoke.py
-    # goes through it, here it is marked done and Home comes back.
-    ok, at = sh("echo 'setup_version = 1' >> /data/settings.toml; echo 'set''up-done'", "setup-done", 10)
-    check(ok and wait_for("setup: done", 5, at), "setup marked done from the shell")
-    # 4. The shell follows appd's changes: no restart.
-    check("apps: dev.matte.ocihello changed (appd)" in serial_text(), "the shell saw the install (appd's Changes)")
+    # qemu-smoke.py goes through setup; this box was set up before boot.
+    check("setup: starting" not in serial_text(), "setup done before boot: Home, not setup")
+    # 4. The shell follows appd's changes: no restart. (Installs close
+    # together come as one change.)
+    check(re.search(r"shell info: apps: \d+ \(.*dev\.matte\.ocihello", serial_text()) is not None,
+          "the shell saw the install (appd's Changes)")
     time.sleep(1)
     q.shot("apps-01-home")  # OCI Hello's tile: its banner layer
     launched = mark()
@@ -136,16 +148,27 @@ try:
     q.key("home", *["left"] * 10, *["right"] * 8, "ret")
     check(wait_for("in its sandbox", 15, launched), "the shell launched OCI Hello through appd")
     check(wait_for("drew its first frame", 15, launched), "OCI Hello's first frame reached the shell")
-    time.sleep(3)
+    check(wait_re(r"audio: a stream for app run \d+, 48000 Hz, 2 channels", 10, launched),
+          "the shell opened the player on OCI Hello's sound (org.matte.audio.v1)")
+    time.sleep(4)
     q.shot("apps-02-oci-hello")
     check(wait_re(r"oci-hello: drive entry|oci-hello: no storage", 5, launched) or True, "storage listed (see the app log)")
     at = mark()
     q.key("esc")
     check(wait_re(r"apps: dev\.matte\.ocihello (exit status 0|exited)", 10, at), "Back closed it, and it exited cleanly")
+    check(re.search(r"audio: the stream of app run \d+ ends", serial_text()[launched:]) is not None,
+          "its sound ended with it")
     q.shot("apps-03-back-home")
-    ok, at = sh("matte-appctl logs dev.matte.ocihello | grep -E 'toast|frames' | tail -3; echo 'hel''lo-logs'", "hello-logs", 10)
+    ok, at = sh("matte-appctl logs dev.matte.ocihello | grep -E 'toast|frames|sound'; echo 'hel''lo-logs'", "hello-logs", 10)
     text = serial_text()[at:]
     check("oci-hello: toast shown" in text, "its toast went through org.matte.notify.v1")
+    check("oci-hello: sound started" in text, "its pipe came with the started event, opened by the player")
+    written = [int(n) for n in re.findall(r"oci-hello: (\d+) s of sound written", text)]
+    # Paced by the sound card: QEMU's wav backend takes it faster than
+    # real time.
+    check(bool(written) and max(written) >= 2, f"the player read its sound ({max(written, default=0)} s written)")
+    check(re.search(r"oci-hello: (sound stream over|sound ended)", text) is not None,
+          "it learnt the stream was over (EPIPE or ended)")
     rate = re.findall(r"frames, ([0-9.]+)/s", text)
     check(bool(rate) and float(rate[-1]) < 65, f"its frames follow the 60 Hz display ({rate[-1] if rate else '?'}/s)")
 
@@ -186,6 +209,32 @@ finally:
         qemu.wait(10)
     except Exception:
         qemu.kill()
+
+
+
+def tone(path):
+    """Seconds of sound in a recording and its frequency (zero crossings),
+    from QEMU's wav backend: S16LE, the header's rate and channels. The
+    box's volume (50% on a new one) makes the tone quiet: a few hundred."""
+    import struct
+    with open(path, "rb") as f:
+        data = f.read()
+    channels, rate = struct.unpack_from("<HI", data, 22)
+    samples = struct.unpack_from(f"<{(len(data) - 44) // 2}h", data, 44)[::channels]
+    loud = [i for i, v in enumerate(samples) if abs(v) > 100]
+    if not loud:
+        return 0.0, 0.0
+    part = samples[loud[0]:loud[-1]]
+    crossings = sum(1 for a, b in zip(part, part[1:]) if (a < 0) != (b < 0))
+    seconds = len(part) / rate
+    return seconds, crossings / 2 / seconds if seconds else 0.0
+
+
+if os.path.exists(SOUND):
+    seconds, hz = tone(SOUND)
+    check(seconds >= 2 and 400 < hz < 480, f"the speakers played the tone: {seconds:.1f} s at {hz:.0f} Hz")
+else:
+    check(False, "QEMU recorded the guest's sound")
 
 print(f"\n{len(failures)} failure(s)" + "".join(f"\n  - {f}" for f in failures))
 sys.exit(1 if failures else 0)

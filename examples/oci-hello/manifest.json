@@ -6,7 +6,7 @@
   "entrypoint": ["/app/bin/oci-hello"],
   "env": { "RUST_LOG": "info" },
   "arch": "x86_64",
-  "min_api": { "ui": 1, "lifecycle": 1, "storage": 1, "notify": 1 },
+  "min_api": { "ui": 1, "lifecycle": 1, "storage": 1, "notify": 1, "audio": 1 },
   "permissions": ["storage.shared.media:ro"],
   "limits": { "memory_mib": 96, "pids": 16 },
   "color": "#2D6A4F",
