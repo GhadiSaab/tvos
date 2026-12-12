@@ -70,9 +70,37 @@ certificates (`SSL_CERT_FILE`).
 - **Music after leaving the app.** Apps run only while on screen
   (decision 0022), so the music stops when Encore closes. A background
   audio app is a later decision.
-- **Sandboxed apps** (decision 0037) see only their own `/run`, not the
-  shell's run folder where the stream's pipe is made. Encore installs from
-  GitHub releases and isn't sandboxed; handing the pipe to a sandboxed app
-  (appd binding it, or passing its descriptor) is a later change.
 - Volume from the phone is Soloist's own (it scales the samples); the
   TV's volume stays the viewer's.
+
+## Addendum: the stream for sandboxed apps
+
+A sandboxed app (decision 0037) sees only its own `/run`, not the shell's
+run folder where the stream's pipe is made. It gets the stream through
+**`org.matte.audio.v1`** (`min_api` names `"audio"`): `Start`, `Pause`,
+`Resume` and `Stop` are the same requests as the old protocol's, and the
+same code in the shell plays them. What differs is how the pipe arrives:
+the shell opens it for the app and sends the fd with the `started` event,
+so the app never learns a path of the host.
+
+- **Opened once the player reads it.** A pipe with no reader would fail
+  the app's first write (`EPIPE`), and a failed write must mean the stream
+  is over, as with `matte_app::audio::Writer`. The shell's thread that
+  holds the app's `Events` call waits for the player (5 s at most), then
+  sends the fd: the shell's own thread never waits, and the events keep
+  their order. A stream stopped before that never starts. If the pipe
+  can't be opened, the app gets `ended` with an error and the shell's
+  stream stops.
+- **Write only.** The app's fd is the pipe's only writer: closing it is
+  the end of the stream for the player, and a player that stops reading
+  fails the app's next write.
+- **News waits for the listener.** `Events` and `Start` come on
+  connections of their own, so the shell may read a `Start` first: what it
+  says of the stream before the app listens is kept for it (16 at most),
+  instead of a `Start` refused for want of a listener.
+- An older system refuses to install an app whose `min_api` names
+  `audio` (decision 0035), as for any API it doesn't serve.
+
+With it, Encore can move to the sandbox. Running the Soloist it
+downloads is Encore's own matter: `/data` and `/cache` stay `noexec`
+(decision 0037), and this doesn't change that.

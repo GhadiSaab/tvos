@@ -51,5 +51,36 @@ app.run(move |event| match event {
 - An older shell doesn't have it: check `app.has_feature(audio::FEATURE)`.
   A headless run (docs/apps/testing.md) logs the requests.
 
+## Sandboxed apps
+
+A sandboxed app has the same stream through `org.matte.audio.v1`
+([System APIs](api.md)), when its manifest's `min_api` names
+`"audio": 1`. It never sees a path: the pipe comes with the `started`
+event, already open for writing, once the player reads it.
+
+```rust
+use matte_sdk::{AudioEvent, AudioWriter};
+
+let events = app.audio_events()?; // once, before or after the first start
+std::thread::spawn(move || {
+    for e in events {
+        match e {
+            AudioEvent::Started(pipe) => {
+                let Ok(mut w) = AudioWriter::new(pipe, 44_100, 2) else { continue };
+                while w.write(&make_some_sound()).is_ok() {}
+            }
+            AudioEvent::Ended(error) => { /* say `error` if any */ }
+        }
+    }
+});
+app.audio_start(44_100, 2)?;
+```
+
+`audio_pause`, `audio_resume` and `audio_stop` are as above. A rate or a
+channel count out of bounds is refused at once (`BadFormat`); everything
+else comes as an event. A stream can't be played on a system older than
+it: such a system refuses to install an app whose `min_api` names
+`audio`.
+
 Nothing plays once the app is closed: apps run only while on screen
 ([decision 0022](../decisions/0022-apps.md)).
