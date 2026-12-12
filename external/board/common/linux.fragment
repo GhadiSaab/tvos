@@ -134,6 +134,14 @@ CONFIG_IPV6=y
 # 0032). It selects the crypto it needs. ---
 CONFIG_WIREGUARD=y
 
+# --- Tailscale (decision 0059): tailscaled reads and writes packets
+# through a TUN device, and keeps its routes in a table of its own
+# (52), chosen by rules with a firewall mark: policy routing. ---
+CONFIG_TUN=y
+CONFIG_IP_ADVANCED_ROUTER=y
+CONFIG_IP_MULTIPLE_TABLES=y
+CONFIG_IPV6_MULTIPLE_TABLES=y
+
 # --- user drives (Files app): USB mass storage, FAT32/exFAT/NTFS/ext4 ---
 # devd mounts them read-only per policy/storage.toml.
 CONFIG_SCSI=y
