@@ -17,7 +17,8 @@
 //! ```
 //!
 //! The APIs are Unix sockets in `$MATTE_API_DIR` (`/run/matte`): `ui` and
-//! `lifecycle` always, `storage` with a `storage.shared.*` permission.
+//! `lifecycle` always, `storage` with a `storage.shared.*` permission,
+//! `player`, `content`, `notify` and `audio` when `min_api` names them.
 
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
 use std::path::PathBuf;
@@ -58,6 +59,45 @@ pub enum Event {
     /// [`Waker::wake`] was called: another thread has work for the event
     /// loop (Slint's `invoke_from_event_loop`).
     Wake,
+}
+
+/// What happens to the app's audio stream ([`App::audio_start`]).
+#[derive(Debug)]
+pub enum AudioEvent {
+    /// The player reads it: write into this pipe with [`AudioWriter`]. It
+    /// blocks while the player holds enough, which paces the app; a write
+    /// that fails means the stream is over.
+    Started(std::fs::File),
+    /// It ended: stopped, the app left the screen, something else plays,
+    /// or it couldn't play (why, in words for the viewer).
+    Ended(Option<String>),
+}
+
+/// Writes an audio stream's pipe: a WAV header, then samples.
+pub struct AudioWriter {
+    pipe: std::fs::File,
+}
+
+impl AudioWriter {
+    /// Write the header for interleaved S16LE samples at `rate` and
+    /// `channels` (the ones given to [`App::audio_start`]).
+    pub fn new(mut pipe: std::fs::File, rate: u32, channels: u16) -> std::io::Result<Self> {
+        use std::io::Write;
+        pipe.write_all(&matte_api::audio::wav_header(rate, channels))?;
+        Ok(AudioWriter { pipe })
+    }
+
+    /// Interleaved samples. An error: the stream is over.
+    pub fn write(&mut self, samples: &[i16]) -> std::io::Result<()> {
+        let bytes: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+        self.write_bytes(&bytes)
+    }
+
+    /// Samples already in bytes (S16LE, interleaved).
+    pub fn write_bytes(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+        use std::io::Write;
+        self.pipe.write_all(bytes)
+    }
 }
 
 /// Wakes the thread waiting on [`App::next_event_timeout`] with an
@@ -344,6 +384,58 @@ impl App {
             &[],
         )
         .map(|_| ())
+    }
+
+    /// Sound the app makes itself (`min_api` names `audio`, decision
+    /// 0041): the system player plays it while the app stays on screen.
+    /// What comes of it is an [`AudioEvent`] from [`App::audio_events`]:
+    /// [`AudioEvent::Started`] with the pipe to write into, or
+    /// [`AudioEvent::Ended`] with why not. A stream already open ends first.
+    /// `rate`: 8 to 192 kHz; `channels`: 1 to 8.
+    pub fn audio_start(&self, rate: u32, channels: u16) -> Result<(), Error> {
+        let start = matte_api::audio::Start {
+            rate: rate.into(),
+            channels: channels.into(),
+        };
+        self.audio_call(matte_api::audio::START, &start)
+    }
+
+    /// Hold the sound at once; [`App::audio_resume`] goes on. To drop what
+    /// is queued (a skip, a seek), start a new stream.
+    pub fn audio_pause(&self) -> Result<(), Error> {
+        self.audio_call(matte_api::audio::PAUSE, &Empty {})
+    }
+
+    pub fn audio_resume(&self) -> Result<(), Error> {
+        self.audio_call(matte_api::audio::RESUME, &Empty {})
+    }
+
+    /// End the stream (closing its pipe does too).
+    pub fn audio_stop(&self) -> Result<(), Error> {
+        self.audio_call(matte_api::audio::STOP, &Empty {})
+    }
+
+    fn audio_call<P: serde::Serialize>(&self, method: &str, p: &P) -> Result<(), Error> {
+        let mut c = connect("audio")?;
+        rpc::call::<_, Empty>(&mut c, method, p, &[]).map(|_| ())
+    }
+
+    /// The audio stream's news, one at a time (`audio`). Call it once,
+    /// on a thread of its own.
+    pub fn audio_events(&self) -> Result<impl Iterator<Item = AudioEvent>, Error> {
+        use matte_api::audio::{EventKind, EventReply, EVENTS};
+        let mut c = connect("audio")?;
+        rpc::send_call(&mut c, EVENTS, &Empty {}, true, &[])?;
+        Ok(std::iter::from_fn(move || {
+            let r = rpc::recv_reply::<EventReply>(&mut c).ok()?;
+            Some(match r.parameters.event.kind {
+                EventKind::Started => match r.fds.into_iter().next() {
+                    Some(fd) => AudioEvent::Started(std::fs::File::from(fd)),
+                    None => AudioEvent::Ended(Some("The sound couldn't start".into())),
+                },
+                EventKind::Ended => AudioEvent::Ended(r.parameters.event.error),
+            })
+        }))
     }
 
     /// A toast (`min_api` names `notify`).

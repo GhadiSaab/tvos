@@ -1,6 +1,6 @@
 [package]
 name = "matte-sdk"
-description = "The client of Matte's system APIs for sandboxed apps (decision 0039): lifecycle, ui with memfd buffers, storage"
+description = "The client of Matte's system APIs for sandboxed apps (decision 0039): lifecycle, ui with memfd buffers, storage, player, content, notify, audio"
 version.workspace = true
 publish.workspace = true
 edition.workspace = true
