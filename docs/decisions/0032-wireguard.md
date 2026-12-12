@@ -27,8 +27,8 @@
   alone, it goes on with the VPN in use.
 - **A page of its own**: most viewers never need a VPN, so Network & internet
   has one row for it, with its state, that opens the list.
-- **OpenVPN and Tailscale** have their place in *Add a VPN*, marked "Not
-  supported yet": OK does nothing there.
+- **OpenVPN** has its place in *Add a VPN*, marked "Not supported yet": OK
+  does nothing there. Tailscale is added there too (decision 0059).
 - **Over the preferred link** (Ethernet, then Wi-Fi). When that link or its
   lease changes, the tunnel is made again over the new one. A route of its
   own keeps the server outside the tunnel.
@@ -119,8 +119,8 @@ back (addresses, routes, the router's DNS server).
 
 ## Not done
 
-- **OpenVPN, Tailscale**: each is a daemon more, with its own accounts and
-  files (an `.ovpn` can ask to run scripts, which must stay impossible).
+- **OpenVPN**: a daemon more, with its own files (an `.ovpn` can ask to
+  run scripts, which must stay impossible). Tailscale: decision 0059.
 - **IPv6 through the tunnel** (its addresses, IPv6 routes over `wg0`, an
   IPv6 kill switch): the box has no IPv6 while such a VPN is in use
   instead. Several VPNs at once, choosing which apps use it.
