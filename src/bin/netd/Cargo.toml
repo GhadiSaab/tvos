@@ -14,5 +14,7 @@ matte-policy.workspace = true
 matte-settings.workspace = true
 matte-dbus.workspace = true
 matte-wireguard.workspace = true
+matte-tailscale.workspace = true
+matte-http.workspace = true
 # iwd is only reachable over D-Bus.
 zbus.workspace = true

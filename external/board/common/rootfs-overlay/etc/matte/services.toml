@@ -34,6 +34,14 @@ target = "/data/apps"
 fstype = "none"
 options = "bind"
 
+# Tailscale (decision 0059): netd downloads tailscaled here and runs it, so
+# this folder too is mounted again without noexec.
+[[mount]]
+source = "/data/tailscale"
+target = "/data/tailscale"
+fstype = "none"
+options = "bind"
+
 # cgroup v2: appd puts each sandboxed app in /matte/apps/<id> (memory,
 # pids, CPU weight, the freezer; decision 0037).
 [[mount]]

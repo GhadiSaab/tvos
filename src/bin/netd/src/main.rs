@@ -31,6 +31,7 @@ mod links;
 mod manage;
 mod ra;
 mod sntp;
+mod tailscale;
 mod testbed;
 mod vpn;
 mod wg;
@@ -71,6 +72,12 @@ pub struct State {
     ntp: Vec<(String, LinkKind, Vec<Ipv4Addr>)>,
     /// Since when the VPN is connected, while it is.
     vpn_since: Option<Instant>,
+    /// The VPN status as vpn.rs (WireGuard) gives it; `status.vpn` adds
+    /// Tailscale's part, and its state while it is the VPN in use
+    /// (tailscale.rs).
+    wireguard: Option<VpnStatus>,
+    tailscale: TailscaleStatus,
+    tailscale_state: Option<VpnState>,
 }
 
 /// What asking for the time depends on.
@@ -182,8 +189,15 @@ impl State {
         self.dns.link_servers()
     }
 
+    /// Tailscale's MagicDNS, for this tailnet domain, or off.
+    fn set_magic_dns(&mut self, domain: Option<String>) {
+        if self.dns.set_magic(domain) {
+            self.write_resolv();
+        }
+    }
+
     fn write_resolv(&mut self) {
-        let text = dns::resolv_conf(&self.dns.servers());
+        let text = dns::resolv_conf(&self.dns.servers(), self.dns.search());
         if self.resolv.as_ref() != Some(&text) {
             write_resolv(&text);
             self.resolv = Some(text);
@@ -215,7 +229,29 @@ impl State {
         changed
     }
 
+    /// Change Tailscale's part of the VPN status: `state` is `Some` while
+    /// it is the VPN in use.
+    fn set_tailscale(&mut self, f: impl FnOnce(&mut TailscaleStatus, &mut Option<VpnState>)) {
+        f(&mut self.tailscale, &mut self.tailscale_state);
+        self.publish_vpn();
+    }
+
+    /// vpn.rs's status (WireGuard).
     fn set_vpn(&mut self, vpn: VpnStatus) {
+        self.wireguard = Some(vpn);
+        self.publish_vpn();
+    }
+
+    /// vpn.rs's status, with Tailscale's.
+    fn publish_vpn(&mut self) {
+        let Some(mut vpn) = self.wireguard.clone() else {
+            return;
+        };
+        vpn.tailscale = Box::new(self.tailscale.clone());
+        if let Some(state) = &self.tailscale_state {
+            vpn.active = Some(TAILSCALE.into());
+            vpn.state = state.clone();
+        }
         if vpn.state != VpnState::Connected {
             self.vpn_since = None;
         } else if self.vpn_since.is_none() {
@@ -259,6 +295,7 @@ impl State {
         }
         self.notify();
         vpn::wake();
+        tailscale::wake();
         sntp::wake();
         ra::wake();
     }
@@ -279,6 +316,7 @@ impl State {
         if self.status.interfaces.len() != before {
             self.notify();
             vpn::wake();
+            tailscale::wake();
             sntp::wake();
             ra::wake();
         }
@@ -443,6 +481,10 @@ fn main() {
         }
         {
             let shared = shared.clone();
+            std::thread::spawn(move || tailscale::run(shared));
+        }
+        {
+            let shared = shared.clone();
             std::thread::spawn(move || ra::run(shared));
         }
         {
@@ -487,6 +529,13 @@ fn main() {
                 }
                 NetRequest::VpnStats => {
                     if c.send(&vpn::stats(&shared)).is_err() {
+                        return;
+                    }
+                }
+                NetRequest::TailscaleInstall
+                | NetRequest::TailscaleLogout
+                | NetRequest::TailscaleRemove => {
+                    if c.send(&tailscale::command(&shared, req)).is_err() {
                         return;
                     }
                 }

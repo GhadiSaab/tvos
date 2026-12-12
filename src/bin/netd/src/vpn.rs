@@ -714,11 +714,9 @@ fn at_startup(marker: &Path, dir: &Path, store: &mut matte_settings::Store) {
         log::warn!("vpn: {}: {e}", marker.display());
     }
     let saved = load(dir);
-    let start = store
-        .get()
-        .vpn_at_startup
-        .clone()
-        .filter(|id| saved.iter().any(|s| s.id == *id));
+    let start = store.get().vpn_at_startup.clone().filter(|id| {
+        saved.iter().any(|s| s.id == *id) || (id == TAILSCALE && crate::tailscale::installed())
+    });
     if store.get().vpn_active != start {
         if let Err(e) = store.update(move |s| s.vpn_active = start.clone()) {
             log::error!("vpn: can't save the settings: {e}");
@@ -866,6 +864,8 @@ fn publish(
         state,
         kill_switch: barrier.up,
         blocked,
+        // Its own part: State::set_vpn adds it.
+        tailscale: Default::default(),
     });
 }
 

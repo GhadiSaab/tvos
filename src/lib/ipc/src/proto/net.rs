@@ -42,7 +42,19 @@ pub enum NetRequest {
     VpnRemove {
         id: String,
     },
+    /// Download Tailscale, or its latest version over the one there
+    /// (decision 0059). The answer only says it started; the progress and
+    /// the outcome arrive in `TailscaleStatus`.
+    TailscaleInstall,
+    /// Sign the box out of its tailnet.
+    TailscaleLogout,
+    /// Sign out, and delete Tailscale from the box.
+    TailscaleRemove,
 }
+
+/// What `vpn_active` holds while Tailscale is the VPN in use: never a
+/// WireGuard configuration's id (8 hex digits).
+pub const TAILSCALE: &str = "tailscale";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
@@ -91,6 +103,43 @@ pub struct VpnStatus {
     /// What that blocks now.
     #[serde(default)]
     pub blocked: VpnBlocked,
+    /// Boxed: a status is sent often, and moved around more.
+    #[serde(default)]
+    pub tailscale: Box<TailscaleStatus>,
+}
+
+/// Tailscale (decision 0059): on the box or not, and while it is the VPN
+/// in use, the tailnet as it sees it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TailscaleStatus {
+    /// The version on the box; `None`: not downloaded.
+    pub version: Option<String>,
+    /// A download under way: the bytes received so far.
+    pub download: Option<u64>,
+    /// Why the last download failed, for the viewer.
+    pub download_error: Option<String>,
+    /// A newer version Tailscale offers.
+    pub update: Option<String>,
+    /// Signed out: where to sign in (shown as a QR code).
+    pub login_url: Option<String>,
+    /// Signed in: the account, and its tailnet.
+    pub account: Option<String>,
+    pub tailnet: Option<String>,
+    /// The box's addresses on the tailnet.
+    pub addresses: Vec<String>,
+    /// The tailnet's other devices, by name.
+    pub devices: Vec<TailscaleDevice>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TailscaleDevice {
+    pub name: String,
+    /// Its IPv4 address on the tailnet.
+    pub address: String,
+    pub os: String,
+    pub online: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

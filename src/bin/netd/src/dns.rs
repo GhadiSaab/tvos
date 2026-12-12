@@ -6,6 +6,9 @@
 //! - Of the links, Ethernet's, then Wi-Fi's.
 //! - A connected VPN's come before all of these; its kill switch blocks
 //!   them (decision 0032).
+//! - Tailscale, signed in with MagicDNS on, puts its resolver before the
+//!   links' and the tailnet's domain in `search` (decision 0059): it
+//!   answers the tailnet's names, and the links' servers the rest.
 
 use std::collections::BTreeMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -45,16 +48,18 @@ impl std::fmt::Display for Nameserver {
     }
 }
 
-/// resolv.conf's text.
-pub fn resolv_conf(servers: &[Nameserver]) -> String {
+/// Tailscale's resolver (MagicDNS).
+pub const MAGIC_DNS: Ipv4Addr = Ipv4Addr::new(100, 100, 100, 100);
+
+/// resolv.conf's text; `search`: a domain short names are tried in.
+pub fn resolv_conf(servers: &[Nameserver], search: Option<&str>) -> String {
     if servers.is_empty() {
         return String::new();
     }
-    let mut text: String = servers
-        .iter()
-        .take(MAXNS)
-        .map(|s| format!("nameserver {s}\n"))
-        .collect();
+    let mut text: String = search.map(|d| format!("search {d}\n")).unwrap_or_default();
+    for s in servers.iter().take(MAXNS) {
+        text.push_str(&format!("nameserver {s}\n"));
+    }
     text.push_str(OPTIONS);
     text
 }
@@ -83,6 +88,8 @@ pub struct Resolvers {
     vpn: Vec<Ipv4Addr>,
     /// The kill switch keeps the links' from being used.
     blocked: bool,
+    /// Tailscale's MagicDNS is on, for this tailnet domain.
+    magic: Option<String>,
 }
 
 impl Resolvers {
@@ -194,6 +201,21 @@ impl Resolvers {
         changed
     }
 
+    /// MagicDNS on, for this tailnet domain, or off.
+    pub fn set_magic(&mut self, domain: Option<String>) -> bool {
+        let changed = self.magic != domain;
+        self.magic = domain;
+        changed
+    }
+
+    /// The domain short names are tried in: the tailnet's, while its
+    /// resolver is used.
+    pub fn search(&self) -> Option<&str> {
+        self.magic
+            .as_deref()
+            .filter(|_| self.vpn.is_empty() && !self.blocked)
+    }
+
     pub fn announced(&self, name: &str) -> Vec<Nameserver> {
         self.links
             .iter()
@@ -273,7 +295,18 @@ impl Resolvers {
         if self.blocked {
             return Vec::new();
         }
-        self.link_servers()
+        let mut all = self.link_servers();
+        if self.magic.is_some() {
+            all.insert(
+                0,
+                Nameserver {
+                    addr: MAGIC_DNS.into(),
+                    scope: None,
+                },
+            );
+            all.truncate(MAXNS);
+        }
+        all
     }
 }
 
@@ -384,7 +417,7 @@ mod tests {
 
     #[test]
     fn the_file() {
-        assert_eq!(resolv_conf(&[]), "", "blocked: none");
+        assert_eq!(resolv_conf(&[], None), "", "blocked: none");
         let ns = |a: &str, l| Nameserver::on(a.parse().unwrap(), l);
         let servers = [
             ns("192.168.1.1", "eth0"),
@@ -393,9 +426,43 @@ mod tests {
             ns("2001:db8::2", "eth0"),
         ];
         assert_eq!(
-            resolv_conf(&servers),
+            resolv_conf(&servers, None),
             "nameserver 192.168.1.1\nnameserver fe80::1%eth0\nnameserver 2001:db8::1\n\
              options timeout:2 attempts:2\n"
         );
+    }
+
+    #[test]
+    fn magic_dns_before_the_links() {
+        let mut r = Resolvers::default();
+        r.set_lease(
+            "eth0",
+            LinkKind::Ethernet,
+            Some(vec![
+                v4("192.168.1.1"),
+                v4("192.168.1.2"),
+                v4("192.168.1.3"),
+            ]),
+        );
+        assert!(r.set_magic(Some("tail1.ts.net".into())));
+        assert!(!r.set_magic(Some("tail1.ts.net".into())));
+        assert_eq!(list(&r), ["100.100.100.100", "192.168.1.1", "192.168.1.2"]);
+        assert_eq!(r.search(), Some("tail1.ts.net"));
+        assert_eq!(
+            resolv_conf(&r.servers(), r.search()),
+            "search tail1.ts.net\nnameserver 100.100.100.100\nnameserver 192.168.1.1\n\
+             nameserver 192.168.1.2\noptions timeout:2 attempts:2\n"
+        );
+        // A WireGuard tunnel's servers, or its kill switch, win.
+        r.set_vpn(vec![v4("10.0.0.53")], false);
+        assert_eq!(
+            (list(&r), r.search()),
+            (vec!["10.0.0.53".to_string()], None)
+        );
+        r.set_vpn(vec![], true);
+        assert_eq!((list(&r).len(), r.search()), (0, None));
+        r.set_vpn(vec![], false);
+        assert!(r.set_magic(None));
+        assert_eq!(list(&r), ["192.168.1.1", "192.168.1.2", "192.168.1.3"]);
     }
 }
