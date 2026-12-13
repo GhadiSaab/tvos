@@ -35,6 +35,10 @@ pub const SOCKET_DIR: &str = "/run/matte";
 /// read-only (same path inside) with the `network` permission. Every
 /// payload's `/etc/resolv.conf` links to `resolv.conf` in it.
 pub const DNS_DIR: &str = "/run/dns";
+/// Host GPU userspace runtime (EGL, GLES, GBM, DRI, VA-API), mounted
+/// read-only with exec when the app has the `gpu` permission.
+pub const GPU_LIB_DIR: &str = "/run/matte/gpu/lib";
+pub const RENDER_NODE: &str = "/dev/dri/renderD128";
 pub const TMP_BYTES: u64 = 64 * 1024 * 1024;
 
 pub fn cgroup_path(id: &str) -> String {
@@ -73,6 +77,12 @@ pub fn generate(i: &Input) -> Value {
         "XDG_CACHE_HOME=/cache".into(),
         "TMPDIR=/tmp".into(),
     ];
+    if m.gpu() {
+        env.push(format!("LD_LIBRARY_PATH={GPU_LIB_DIR}"));
+        env.push(format!("GBM_BACKENDS_PATH={GPU_LIB_DIR}/gbm"));
+        env.push(format!("LIBGL_DRIVERS_PATH={GPU_LIB_DIR}/dri"));
+        env.push(format!("LIBVA_DRIVERS_PATH={GPU_LIB_DIR}/dri"));
+    }
     // The manifest's own, after: its names can't be ours (manifest rules).
     env.extend(m.env.iter().map(|(k, v)| format!("{k}={v}")));
 
@@ -92,6 +102,20 @@ pub fn generate(i: &Input) -> Value {
     if m.network() {
         mounts.push(bind(Path::new(DNS_DIR), DNS_DIR, &["ro"]));
     }
+    if m.gpu() {
+        mounts.push(json!({
+            "destination": GPU_LIB_DIR,
+            "type": "bind",
+            "source": "/usr/lib",
+            "options": ["rbind", "nosuid", "nodev", "ro"]
+        }));
+        mounts.push(json!({
+            "destination": "/sys",
+            "type": "bind",
+            "source": "/sys",
+            "options": ["rbind", "nosuid", "noexec", "nodev", "ro"]
+        }));
+    }
     for api in m.apis() {
         let name = api.name();
         mounts.push(bind(
@@ -105,13 +129,29 @@ pub fn generate(i: &Input) -> Value {
         json!({ "path": p, "type": "c", "major": 1, "minor": minor,
                 "fileMode": 0o666, "uid": 0, "gid": 0 })
     };
-    let devices = vec![
+    let mut devices = vec![
         device("/dev/null", 3),
         device("/dev/zero", 5),
         device("/dev/random", 8),
         device("/dev/urandom", 9),
     ];
     let allow_dev = |minor: i64| json!({ "allow": true, "type": "c", "major": 1, "minor": minor, "access": "rwm" });
+    let mut allowed_devices = vec![
+        json!({ "allow": false, "access": "rwm" }),
+        allow_dev(3),
+        allow_dev(5),
+        allow_dev(8),
+        allow_dev(9),
+    ];
+    if m.gpu() {
+        devices.push(json!({
+            "path": RENDER_NODE, "type": "c", "major": 226, "minor": 128,
+            "fileMode": 0o666, "uid": 0, "gid": 0
+        }));
+        allowed_devices.push(json!({
+            "allow": true, "type": "c", "major": 226, "minor": 128, "access": "rwm"
+        }));
+    }
 
     let mem = u64::from(m.limits.memory_mib) * 1024 * 1024;
     let mut args = m.entrypoint.clone();
@@ -156,10 +196,7 @@ pub fn generate(i: &Input) -> Value {
             ],
             "cgroupsPath": cgroup_path(&m.id),
             "resources": {
-                "devices": [
-                    { "allow": false, "access": "rwm" },
-                    allow_dev(3), allow_dev(5), allow_dev(8), allow_dev(9),
-                ],
+                "devices": allowed_devices,
                 "memory": { "limit": mem, "swap": mem },
                 "pids": { "limit": m.limits.pids },
                 "unified": {

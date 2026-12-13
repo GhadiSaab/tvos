@@ -451,7 +451,31 @@ fn ui_matches_its_idl() {
     ] {
         check_error(&i, e);
     }
-    assert_eq!(i.methods.len(), 5);
+    check_method(
+        &i,
+        GET_RENDER_NODE,
+        &Empty {},
+        &RenderNodeReply {
+            path: Some("/dev/dri/renderD128".into()),
+        },
+    );
+    check_method(
+        &i,
+        ATTACH_DMABUF,
+        &AttachDmabuf {
+            surface: 1,
+            buffer_index: 0,
+            plane_fds: vec![0],
+            width: 1920,
+            height: 1080,
+            fourcc: 875713089,
+            modifier: 0,
+            offsets: vec![0],
+            pitches: vec![7680],
+        },
+        &Empty {},
+    );
+    assert_eq!(i.methods.len(), 7);
 }
 
 #[test]

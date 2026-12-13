@@ -38,6 +38,25 @@ method CreateSurface(width: int, height: int, format: string, scale_hint: float)
 # width * 4; offset + stride * height must fit in it.
 method AttachBuffer(surface: int, buffer_index: int, buffer_fd: int, offset: int, stride: int, width: int, height: int) -> ()
 
+# Render node path ("/dev/dri/renderD128") when the shell draws with the GPU
+# and the app has the "gpu" permission; null when the app should use memfd.
+method GetRenderNode() -> (path: ?string)
+
+# Give the shell one GPU DMA-BUF buffer (at most 3). plane_fds are indices
+# into the call's SCM_RIGHTS fds (1 to 4 planes). Shown zero-copy as an
+# EGLImage by the shell; released via a released event once no longer read.
+method AttachDmabuf(
+  surface: int,
+  buffer_index: int,
+  plane_fds: []int,
+  width: int,
+  height: int,
+  fourcc: int,
+  modifier: int,
+  offsets: []int,
+  pitches: []int
+) -> ()
+
 # Show buffer_index; damage lists what changed (empty: everything).
 # The app doesn't touch the buffer until a released event for it.
 method Commit(surface: int, buffer_index: int, damage: []Rect) -> ()

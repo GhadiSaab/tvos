@@ -128,6 +128,19 @@ fn main() {
         // Before the shell: it needs the display the modules drive.
         load_modules(&cfg.module);
         make_nodes(&cfg.node);
+        // DRM render nodes are designed for unprivileged GPU clients (sandboxed apps
+        // with the `gpu` permission). Display nodes (`card*`) remain root-only.
+        if let Ok(entries) = std::fs::read_dir("/dev/dri") {
+            use std::os::unix::fs::PermissionsExt;
+            for entry in entries.flatten() {
+                if entry.file_name().to_string_lossy().starts_with("renderD") {
+                    let _ = std::fs::set_permissions(
+                        entry.path(),
+                        std::fs::Permissions::from_mode(0o666),
+                    );
+                }
+            }
+        }
     }
     // Development builds keep every boot's logs on the data partition.
     let dev_log = (is_pid1() && devlog::enabled())

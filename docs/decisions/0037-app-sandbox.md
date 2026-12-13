@@ -35,7 +35,7 @@ hand, and is small: crun creates the app's cgroup itself
   `zero`, `urandom` (and `random`, its alias) only; `/tmp` a 64 MiB tmpfs.
 - Masked: the OCI defaults (`/proc/kcore`, `/proc/keys`, ...) plus
   `/proc/net`, `/proc/sys/net`, `/sys/class/net`. `/sys` itself is not
-  mounted at all. **Known hole, v1:** `/proc/net` is a link to
+  mounted at all, except read-only with `gpu` (below). **Known hole, v1:** `/proc/net` is a link to
   `/proc/self/net`, so the mask only hides it for the container's first
   process; any process can still read the host's sockets and interfaces in
   its own `/proc/<pid>/net`. No procfs option hides a per-process entry
@@ -121,3 +121,36 @@ seccomp says (`tests/apps/escape.sh` checks an address and a link). What
 it reads (links, addresses, routes, neighbours) every process can read
 already in its own `/proc/<pid>/net` (the known hole above), so it opens
 nothing new; a network namespace (O1) would close both.
+
+## Addendum: the `gpu` permission
+
+Some apps can't draw in software at
+the screen's rate: a web engine (Cobalt) draws its UI with OpenGL ES. With
+`gpu` in its manifest, an app also gets:
+
+- `/dev/dri/renderD128`, the render node, and a device rule for it alone
+  (`c 226:128`). Never a primary node (`card*`): it can't set modes or read
+  the screen.
+- The box's GPU userspace: the system's `/usr/lib` mounted read-only
+  (`nosuid`, `nodev`) at `/run/matte/gpu/lib`, with `LD_LIBRARY_PATH`,
+  `GBM_BACKENDS_PATH`, `LIBGL_DRIVERS_PATH` and `LIBVA_DRIVERS_PATH`
+  pointing there. Mesa and the VA-API drivers then match the box's kernel
+  and GPU, and a payload carries none (they would go stale with updates).
+  Whole `/usr/lib`, because Mesa brings its own dependencies (libdrm,
+  LLVM, expat, zlib); it is the image's, public, read-only.
+- `/sys` read-only: libdrm and Mesa find the GPU's PCI ids through it. The
+  network masks above still apply.
+
+The app draws into GBM buffers and gives them to the shell as DMA-BUFs
+(`org.matte.ui.v1` `AttachDmabuf`, 1 to 4 planes, at most 3 buffers). The
+shell imports each as an EGLImage and composes it without copying; it
+never maps them for the CPU. `GetRenderNode` returns the node only when
+the app has `gpu` and the shell draws with the GPU; otherwise null, and the
+app draws into memfds as every other app does.
+
+The cost, which is why it is a permission and not the default: the render
+node is the kernel GPU driver's ioctl surface, the largest one an app can
+reach; GPU memory isn't always charged to `memory.max` (it depends on
+the driver); and `/sys` shows the
+box's hardware. An app asks for it in its manifest, where the Store and
+reviewers see it.

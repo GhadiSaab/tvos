@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 pub const INTERFACE: &str = "org.matte.ui.v1";
 pub const CREATE_SURFACE: &str = "org.matte.ui.v1.CreateSurface";
 pub const ATTACH_BUFFER: &str = "org.matte.ui.v1.AttachBuffer";
+pub const GET_RENDER_NODE: &str = "org.matte.ui.v1.GetRenderNode";
+pub const ATTACH_DMABUF: &str = "org.matte.ui.v1.AttachDmabuf";
 pub const COMMIT: &str = "org.matte.ui.v1.Commit";
 pub const REQUEST_TEXT: &str = "org.matte.ui.v1.RequestText";
 pub const EVENTS: &str = "org.matte.ui.v1.Events";
@@ -61,6 +63,27 @@ pub struct AttachBuffer {
     pub stride: i64,
     pub width: i64,
     pub height: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RenderNodeReply {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AttachDmabuf {
+    pub surface: i64,
+    pub buffer_index: i64,
+    pub plane_fds: Vec<i64>,
+    pub width: i64,
+    pub height: i64,
+    pub fourcc: i64,
+    pub modifier: i64,
+    pub offsets: Vec<i64>,
+    pub pitches: Vec<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

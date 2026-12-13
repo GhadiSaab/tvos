@@ -48,7 +48,7 @@
       "type": "array",
       "uniqueItems": true,
       "items": {
-        "enum": ["ui", "lifecycle", "storage.shared.media:ro", "storage.shared.media:rw", "network", "apps.install"]
+        "enum": ["ui", "lifecycle", "storage.shared.media:ro", "storage.shared.media:rw", "network", "apps.install", "gpu"]
       }
     },
     "limits": {

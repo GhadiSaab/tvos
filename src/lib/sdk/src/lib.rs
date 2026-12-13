@@ -275,6 +275,40 @@ impl App {
         rpc::call::<_, Empty>(&mut c, ui::REQUEST_TEXT, request, &[]).map(|_| ())
     }
 
+    /// Render node path ("/dev/dri/renderD128") when the shell draws with the
+    /// GPU and this app has the `gpu` permission; `None` means use CPU `memfd`.
+    pub fn render_node(&self) -> Result<Option<String>, Error> {
+        let mut c = self
+            .ui
+            .lock()
+            .map_err(|_| CallError::Decode("poisoned".into()))?;
+        let r: Reply<ui::RenderNodeReply> = rpc::call(&mut c, ui::GET_RENDER_NODE, &Empty {}, &[])?;
+        Ok(r.parameters.path)
+    }
+
+    /// Create a surface for GPU DMA-BUF buffers (no memfds allocated).
+    pub fn create_gpu_surface(&self, width: u32, height: u32) -> Result<GpuSurface<'_>, Error> {
+        let mut c = self
+            .ui
+            .lock()
+            .map_err(|_| CallError::Decode("poisoned".into()))?;
+        let r: Reply<ui::SurfaceReply> = rpc::call(
+            &mut c,
+            ui::CREATE_SURFACE,
+            &ui::CreateSurface {
+                width: width as i64,
+                height: height as i64,
+                format: ui::FORMAT_RGBA8888.into(),
+                scale_hint: 1.0,
+            },
+            &[],
+        )?;
+        Ok(GpuSurface {
+            app: self,
+            id: r.parameters.surface,
+        })
+    }
+
     /// A surface with three buffers of `width` x `height` RGBA pixels
     /// (premultiplied), each a sealed memfd the shell maps read-only.
     pub fn create_surface(&self, width: u32, height: u32) -> Result<Surface<'_>, Error> {
@@ -537,6 +571,72 @@ impl Surface<'_> {
     }
 
     /// Show buffer `i`; `damage` what changed (empty: all of it).
+    pub fn commit(&mut self, i: usize, damage: &[Rect]) -> Result<(), Error> {
+        let mut c = self
+            .app
+            .ui
+            .lock()
+            .map_err(|_| CallError::Decode("poisoned".into()))?;
+        rpc::call::<_, Empty>(
+            &mut c,
+            ui::COMMIT,
+            &ui::Commit {
+                surface: self.id,
+                buffer_index: i as i64,
+                damage: damage.to_vec(),
+            },
+            &[],
+        )
+        .map(|_| ())
+    }
+}
+
+/// A GPU DMA-BUF surface (zero-copy `EGLImage` in the shell).
+pub struct GpuSurface<'a> {
+    app: &'a App,
+    id: i64,
+}
+
+impl GpuSurface<'_> {
+    /// Attach DMA-BUF plane fds for buffer slot `buffer_index` (`0..MAX_BUFFERS`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn attach_dmabuf(
+        &mut self,
+        buffer_index: usize,
+        plane_fds: &[std::os::fd::BorrowedFd<'_>],
+        width: u32,
+        height: u32,
+        fourcc: u32,
+        modifier: u64,
+        offsets: &[u32],
+        pitches: &[u32],
+    ) -> Result<(), Error> {
+        let mut c = self
+            .app
+            .ui
+            .lock()
+            .map_err(|_| CallError::Decode("poisoned".into()))?;
+        let indices: Vec<i64> = (0..plane_fds.len() as i64).collect();
+        rpc::call::<_, Empty>(
+            &mut c,
+            ui::ATTACH_DMABUF,
+            &ui::AttachDmabuf {
+                surface: self.id,
+                buffer_index: buffer_index as i64,
+                plane_fds: indices,
+                width: width as i64,
+                height: height as i64,
+                fourcc: fourcc as i64,
+                modifier: modifier as i64,
+                offsets: offsets.iter().map(|&v| v as i64).collect(),
+                pitches: pitches.iter().map(|&v| v as i64).collect(),
+            },
+            plane_fds,
+        )
+        .map(|_| ())
+    }
+
+    /// Show GPU buffer `i`; `damage` what changed (empty: all of it).
     pub fn commit(&mut self, i: usize, damage: &[Rect]) -> Result<(), Error> {
         let mut c = self
             .app

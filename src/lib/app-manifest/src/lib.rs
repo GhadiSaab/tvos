@@ -100,6 +100,8 @@ pub enum Permission {
     /// 0060): an app store. The `apps` socket.
     #[serde(rename = "apps.install")]
     InstallApps,
+    #[serde(rename = "gpu")]
+    Gpu,
 }
 
 impl Permission {
@@ -112,6 +114,7 @@ impl Permission {
             Permission::SharedMediaWrite => "storage.shared.media:rw",
             Permission::Network => "network",
             Permission::InstallApps => "apps.install",
+            Permission::Gpu => "gpu",
         }
     }
 
@@ -180,6 +183,10 @@ impl Manifest {
 
     pub fn network(&self) -> bool {
         self.has(Permission::Network)
+    }
+
+    pub fn gpu(&self) -> bool {
+        self.has(Permission::Gpu)
     }
 
     /// The access to the viewer's drives.

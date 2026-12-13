@@ -279,3 +279,32 @@ fn spec_invariants() {
     assert!(env.contains(&"MATTE_APP_ID=com.example.player"));
     assert_eq!(env.last(), Some(&"RUST_LOG=info"));
 }
+
+#[test]
+fn gpu_permission_exposes_render_node_and_runtime_only() {
+    let m = manifest(r#""gpu""#, "x86_64");
+    let s = spec::generate(&input(&m));
+
+    let devs: Vec<&str> = s["linux"]["devices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["path"].as_str().unwrap())
+        .collect();
+    assert!(devs.contains(&spec::RENDER_NODE), "missing render node: {devs:?}");
+    assert!(!devs.iter().any(|d| d.contains("card")), "must never expose DRM card*: {devs:?}");
+
+    let mounts = s["mounts"].as_array().unwrap();
+    let gpu_lib = mounts.iter().find(|m| m["destination"] == spec::GPU_LIB_DIR).unwrap();
+    let gpu_opts: Vec<&str> = gpu_lib["options"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+    assert!(gpu_opts.contains(&"ro") && gpu_opts.contains(&"nosuid") && gpu_opts.contains(&"nodev"));
+
+    let sys = mounts.iter().find(|m| m["destination"] == "/sys").unwrap();
+    let sys_opts: Vec<&str> = sys["options"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+    assert!(sys_opts.contains(&"ro") && sys_opts.contains(&"noexec"));
+
+    let env: Vec<&str> = s["process"]["env"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+    assert!(env.contains(&format!("LD_LIBRARY_PATH={}", spec::GPU_LIB_DIR).as_str()));
+    assert!(env.contains(&format!("GBM_BACKENDS_PATH={}/gbm", spec::GPU_LIB_DIR).as_str()));
+    assert!(env.contains(&format!("LIBGL_DRIVERS_PATH={}/dri", spec::GPU_LIB_DIR).as_str()));
+}

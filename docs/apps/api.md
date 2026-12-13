@@ -19,6 +19,10 @@ Use [`matte-sdk`](sdk-quickstart.md) rather than the protocol by hand.
 | `player.sock`, `content.sock`, `notify.sock`, `music.sock` | `org.matte.player.v1`, `org.matte.content.v1`, `org.matte.notify.v1`, `org.matte.music.v1` | `min_api` names it |
 | `audio.sock` | `org.matte.audio.v1` | `min_api` names it |
 
+`gpu` adds no socket: the render node and the box's GPU drivers
+([decision 0037](../decisions/0037-app-sandbox.md)), for `GetRenderNode`
+and `AttachDmabuf` below.
+
 The protocol: JSON objects ended by a NUL byte. File descriptors travel
 with the message they belong to (`SCM_RIGHTS`). Bounds, per connection: a
 message is at most 64 KiB and carries at most 8 fds. Past either, the
@@ -48,6 +52,8 @@ the refresh rate at most, not at all while the screen is off.
 |---|---|
 | `CreateSurface(width, height, format, scale_hint)` | One surface, at most 3840x2160. Smaller ones are scaled to the screen. |
 | `AttachBuffer(surface, buffer_index, buffer_fd, offset, stride, width, height)` | Up to 3 buffers, once each. `stride` in bytes, `offset + stride * height` within the memfd. |
+| `GetRenderNode()` | The render node (`/dev/dri/renderD128`) when the app has `gpu` and the shell draws with the GPU; null otherwise (draw into memfds). |
+| `AttachDmabuf(surface, buffer_index, plane_fds, width, height, fourcc, modifier, offsets, pitches)` | With `gpu`: one GPU buffer (at most 3), 1 to 4 planes, `plane_fds` indices into the call's fds. Composed without a copy; `released` once the shell no longer reads it. |
 | `Commit(surface, buffer_index, damage)` | Show it. `damage` is the changed rectangles (empty: all). |
 | `RequestText(title, max_length, secret, subtitle, initial, min_length, done_label, layout)` | The system keyboard (`layout: address` for a server address). The text comes back as a `text` event; keys never reach the app. |
 | `Events()` (more) | `resize` (first), `frame` (draw now), `released` (buffer free again), `action` (`up`, `ok`, `back`, ...), `text`, `visible`. |

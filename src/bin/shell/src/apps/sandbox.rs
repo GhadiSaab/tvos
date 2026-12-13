@@ -181,6 +181,7 @@ pub struct Link {
     streams: Mutex<Streams>,
     exited: AtomicBool,
     appd_socket: std::path::PathBuf,
+    render_node: Option<String>,
     /// When its last toasts were shown (`notify::PER_MINUTE`).
     toasts: Mutex<std::collections::VecDeque<std::time::Instant>>,
 }
@@ -192,8 +193,14 @@ impl Link {
             streams: Mutex::new(Streams::default()),
             exited: AtomicBool::new(false),
             appd_socket: appd_socket.to_path_buf(),
+            render_node: None,
             toasts: Mutex::new(Default::default()),
         }
+    }
+
+    fn with_render_node(mut self, render_node: Option<String>) -> Self {
+        self.render_node = render_node;
+        self
     }
 }
 
@@ -272,6 +279,13 @@ impl Link {
                 ev.text = text.clone();
                 send_on(&mut s.ui, &ui_event(ev))
             }
+            AppEvent::Release { buffer } => {
+                let mut ev = ui::Event::new(ui::EventKind::Released);
+                ev.surface = Some(1);
+                ev.buffer_index = Some(*buffer as i64);
+                send_on(&mut s.ui, &ui_event(ev))
+            }
+            AppEvent::FrameDone => send_on(&mut s.ui, &ui_event(ui::Event::new(ui::EventKind::Frame))),
             AppEvent::PlaybackProgress(p) => send_on(
                 &mut s.player,
                 &player::Event {
@@ -368,6 +382,7 @@ pub fn spawn(
     id: &str,
     generation: u64,
     size: (u32, u32, f32),
+    render_node: Option<String>,
     sink: Sink,
     appd_socket: &Path,
 ) -> std::io::Result<(i32, Arc<Link>)> {
@@ -380,7 +395,7 @@ pub fn spawn(
         Connection::connect(appd_socket).map_err(|e| std::io::Error::other(e.to_string()))?;
     let reply: rpc::Reply<appd::LaunchReply> =
         rpc::call(&mut c, appd::LAUNCH, &appd::Id { id: id.into() }, &[]).map_err(io)?;
-    let link = Arc::new(Link::new(id, appd_socket));
+    let link = Arc::new(Link::new(id, appd_socket).with_render_node(render_node));
     for (api, fd) in reply.parameters.apis.iter().zip(reply.fds) {
         let listener = UnixListener::from(fd);
         let (link, sink, api) = (link.clone(), sink.clone(), api.clone());
@@ -750,22 +765,37 @@ fn serve_lifecycle(s: UnixStream, link: &Link, generation: u64, sink: &Sink) {
 pub struct Surface {
     pub created: Option<(i64, i64)>,
     pub buffers: Vec<Option<Mapped>>,
+    pub gpu_buffers: Vec<Option<Arc<crate::app::AppBuffer>>>,
+    pub gpu_sent: Vec<bool>,
     pub current: Option<slint::SharedPixelBuffer<slint::Rgba8Pixel>>,
 }
 
+/// What a `Commit` produced: either a copied CPU frame or a zero-copy GPU buffer.
+pub enum UiFrame {
+    Cpu(slint::SharedPixelBuffer<slint::Rgba8Pixel>, i64),
+    Gpu {
+        buffer: u32,
+        import: Option<Arc<crate::app::AppBuffer>>,
+    },
+}
+
+impl std::fmt::Debug for UiFrame {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            UiFrame::Cpu(_, i) => write!(f, "UiFrame::Cpu(buffer={i})"),
+            UiFrame::Gpu { buffer, import } => {
+                write!(f, "UiFrame::Gpu(buffer={buffer}, import={})", import.is_some())
+            }
+        }
+    }
+}
+
 /// Handle one ui call (everything but Events). Pure enough to test: the
-/// frame copied, if any, is returned.
+/// frame copied (or GPU buffer), if any, is returned.
 pub fn ui_call(
     surface: &mut Surface,
     req: &Request,
-) -> Result<
-    (
-        serde_json::Value,
-        Option<slint::SharedPixelBuffer<slint::Rgba8Pixel>>,
-        Option<i64>,
-    ),
-    Fault,
-> {
+) -> Result<(serde_json::Value, Option<UiFrame>), Fault> {
     let err = |name: &str, p: serde_json::Value| Fault::new(name, p);
     match req.method.as_str() {
         ui::CREATE_SURFACE => {
@@ -788,7 +818,9 @@ pub fn ui_call(
             }
             surface.created = Some((p.width, p.height));
             surface.buffers = (0..ui::MAX_BUFFERS).map(|_| None).collect();
-            Ok((serde_json::json!({ "surface": 1 }), None, None))
+            surface.gpu_buffers = (0..ui::MAX_BUFFERS).map(|_| None).collect();
+            surface.gpu_sent = vec![false; ui::MAX_BUFFERS as usize];
+            Ok((serde_json::json!({ "surface": 1 }), None))
         }
         ui::ATTACH_BUFFER => {
             let p: ui::AttachBuffer = req.params()?;
@@ -826,8 +858,78 @@ pub fn ui_call(
                     serde_json::json!({ "reason": reason }),
                 )
             })?;
-            surface.buffers[p.buffer_index as usize] = Some(m);
-            Ok((serde_json::json!({}), None, None))
+            let idx = p.buffer_index as usize;
+            surface.buffers[idx] = Some(m);
+            surface.gpu_buffers[idx] = None;
+            surface.gpu_sent[idx] = false;
+            Ok((serde_json::json!({}), None))
+        }
+        ui::ATTACH_DMABUF => {
+            let p: ui::AttachDmabuf = req.params()?;
+            if p.surface != 1 || surface.created.is_none() {
+                return Err(err(
+                    ui::ERROR_NO_SUCH_SURFACE,
+                    serde_json::json!({ "surface": p.surface }),
+                ));
+            }
+            if p.buffer_index < 0 || p.buffer_index >= ui::MAX_BUFFERS {
+                return Err(err(
+                    ui::ERROR_TOO_MANY_BUFFERS,
+                    serde_json::json!({ "max": ui::MAX_BUFFERS }),
+                ));
+            }
+            let (w, h) = surface.created.unwrap_or_default();
+            if p.width <= 0 || p.height <= 0 || p.width > w || p.height > h {
+                return Err(err(
+                    ui::ERROR_TOO_LARGE,
+                    serde_json::json!({ "max_width": w, "max_height": h }),
+                ));
+            }
+            let n = p.plane_fds.len();
+            if n == 0 || n > 4 || p.offsets.len() != n || p.pitches.len() != n {
+                return Err(err(
+                    ui::ERROR_BAD_BUFFER,
+                    serde_json::json!({ "reason": "invalid plane count" }),
+                ));
+            }
+            let mut fds = Vec::with_capacity(n);
+            for &fd_idx in &p.plane_fds {
+                let fd = usize::try_from(fd_idx)
+                    .ok()
+                    .and_then(|i| req.fds.get(i))
+                    .ok_or_else(|| {
+                        err(
+                            ui::ERROR_BAD_BUFFER,
+                            serde_json::json!({ "reason": "missing plane fd" }),
+                        )
+                    })?;
+                let dup = fd.try_clone().map_err(|e| {
+                    err(
+                        ui::ERROR_BAD_BUFFER,
+                        serde_json::json!({ "reason": format!("dup fd: {e}") }),
+                    )
+                })?;
+                fds.push(dup);
+            }
+            let mut offsets = [0u32; 4];
+            let mut pitches = [0u32; 4];
+            for i in 0..n {
+                offsets[i] = u32::try_from(p.offsets[i]).unwrap_or(0);
+                pitches[i] = u32::try_from(p.pitches[i]).unwrap_or(0);
+            }
+            let idx = p.buffer_index as usize;
+            surface.buffers[idx] = None;
+            surface.gpu_buffers[idx] = Some(Arc::new(crate::app::AppBuffer {
+                fds,
+                width: p.width as u32,
+                height: p.height as u32,
+                fourcc: p.fourcc as u32,
+                modifier: p.modifier as u64,
+                offsets,
+                pitches,
+            }));
+            surface.gpu_sent[idx] = false;
+            Ok((serde_json::json!({}), None))
         }
         ui::COMMIT => {
             let p: ui::Commit = req.params()?;
@@ -837,9 +939,33 @@ pub fn ui_call(
                     serde_json::json!({ "surface": p.surface }),
                 ));
             }
-            let m = usize::try_from(p.buffer_index)
+            let idx = usize::try_from(p.buffer_index)
                 .ok()
-                .and_then(|i| surface.buffers.get(i))
+                .filter(|&i| i < ui::MAX_BUFFERS as usize)
+                .ok_or_else(|| {
+                    err(
+                        ui::ERROR_NO_SUCH_BUFFER,
+                        serde_json::json!({ "buffer_index": p.buffer_index }),
+                    )
+                })?;
+            if let Some(gpu_buf) = surface.gpu_buffers.get(idx).and_then(|b| b.as_ref()) {
+                let import = if surface.gpu_sent[idx] {
+                    None
+                } else {
+                    surface.gpu_sent[idx] = true;
+                    Some(Arc::clone(gpu_buf))
+                };
+                return Ok((
+                    serde_json::json!({}),
+                    Some(UiFrame::Gpu {
+                        buffer: idx as u32,
+                        import,
+                    }),
+                ));
+            }
+            let m = surface
+                .buffers
+                .get(idx)
                 .and_then(|b| b.as_ref())
                 .ok_or_else(|| {
                     err(
@@ -884,9 +1010,9 @@ pub fn ui_call(
                     serde_json::json!({ "reason": reason }),
                 )
             })?;
-            Ok((serde_json::json!({}), Some(frame), Some(p.buffer_index)))
+            Ok((serde_json::json!({}), Some(UiFrame::Cpu(frame, p.buffer_index))))
         }
-        ui::REQUEST_TEXT => Ok((serde_json::json!({}), None, None)),
+        ui::REQUEST_TEXT => Ok((serde_json::json!({}), None)),
         m => Err(Fault::method_not_found(m)),
     }
 }
@@ -952,24 +1078,42 @@ fn serve_ui(s: UnixStream, link: &Arc<Link>, generation: u64, size: (u32, u32, f
                 }
             }
         }
+        if req.method == ui::GET_RENDER_NODE {
+            let reply = ui::RenderNodeReply {
+                path: link.render_node.clone(),
+            };
+            if rpc::reply(&mut c, &reply, false, &[]).is_err() {
+                return;
+            }
+            continue;
+        }
         match ui_call(&mut surface, &req) {
-            Ok((params, frame, released)) => {
+            Ok((params, frame)) => {
                 if rpc::reply(&mut c, &params, false, &[]).is_err() {
                     return;
                 }
-                if let Some(frame) = frame {
-                    sink(Update::AppFrame { generation, frame });
-                }
-                if let Some(i) = released {
-                    // Copied already: the buffer is the app's again. The
-                    // next frame is due once this one is on screen.
-                    wait_for_frame(link);
-                    if let Ok(mut st) = link.streams.lock() {
-                        let mut ev = ui::Event::new(ui::EventKind::Released);
-                        ev.surface = Some(1);
-                        ev.buffer_index = Some(i);
-                        send_on(&mut st.ui, &ui::EventReply { event: ev });
+                match frame {
+                    Some(UiFrame::Cpu(frame, i)) => {
+                        sink(Update::AppFrame { generation, frame });
+                        // Copied already: the buffer is the app's again. The
+                        // next frame is due once this one is on screen.
+                        wait_for_frame(link);
+                        if let Ok(mut st) = link.streams.lock() {
+                            let mut ev = ui::Event::new(ui::EventKind::Released);
+                            ev.surface = Some(1);
+                            ev.buffer_index = Some(i);
+                            send_on(&mut st.ui, &ui::EventReply { event: ev });
+                        }
                     }
+                    Some(UiFrame::Gpu { buffer, import }) => {
+                        sink(Update::AppGpuFrame {
+                            generation,
+                            buffer,
+                            import,
+                        });
+                        wait_for_frame(link);
+                    }
+                    None => {}
                 }
             }
             Err(f) => {
@@ -1115,8 +1259,11 @@ mod tests {
             ui::ERROR_BAD_BUFFER
         );
         ui_call(&mut s, &a(0, vec![memfd(64 * 64 * 4, SEALED)])).unwrap();
-        let (_, frame, released) = ui_call(&mut s, &commit(0)).unwrap();
-        let frame = frame.unwrap();
+        let (_, frame) = ui_call(&mut s, &commit(0)).unwrap();
+        let (frame, released) = match frame {
+            Some(UiFrame::Cpu(f, r)) => (f, Some(r)),
+            _ => panic!("expected Cpu frame"),
+        };
         assert_eq!((frame.width(), frame.height()), (64, 64));
         assert_eq!(frame.as_bytes()[..8], [0, 1, 2, 3, 4, 5, 6, 7]);
         assert_eq!(released, Some(0));

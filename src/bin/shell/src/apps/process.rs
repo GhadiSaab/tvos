@@ -212,6 +212,7 @@ impl Running {
                 &app.manifest.id,
                 start.generation,
                 (start.width, start.height, start.scale),
+                start.render_node,
                 sink,
                 std::path::Path::new(matte_api::APPD_SOCKET),
             )?;
