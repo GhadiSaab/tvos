@@ -216,19 +216,41 @@ fn player_content_notify_match_their_idls() {
             position_ms: 0,
             duration_ms: 0,
             paused: Some(false),
+            dropped_frames: Some(3),
             finished: Some(true),
             error: Some("e".into()),
         };
         check_method(&i, EVENTS, &Empty {}, &ev);
+        let open = OpenStream {
+            video_fd: Some(0),
+            audio_fd: Some(1),
+            audio_offset_ms: 0,
+        };
+        check_method(&i, OPEN_STREAM, &open, &Empty {});
+        check_method(
+            &i,
+            STREAM_BOUNDS,
+            &crate::ui::Rect {
+                x: 0,
+                y: 0,
+                w: 5000,
+                h: 5000,
+            },
+            &Empty {},
+        );
+        for m in [STREAM_PLAY, STREAM_PAUSE, CLOSE_STREAM] {
+            check_method(&i, m, &Empty {}, &Empty {});
+        }
         for e in [
             ERROR_BAD_URL,
             ERROR_BAD_PICTURE,
             ERROR_TOO_MUCH,
             ERROR_ALREADY_LISTENING,
+            ERROR_STREAM_REFUSED,
         ] {
             check_error(&i, e);
         }
-        assert_eq!(i.methods.len(), 2);
+        assert_eq!(i.methods.len(), 7);
     }
     {
         use content::*;

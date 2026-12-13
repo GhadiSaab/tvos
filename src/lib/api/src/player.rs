@@ -5,6 +5,14 @@ use serde::{Deserialize, Serialize};
 pub const INTERFACE: &str = "org.matte.player.v1";
 pub const PLAY: &str = "org.matte.player.v1.Play";
 pub const EVENTS: &str = "org.matte.player.v1.Events";
+pub const OPEN_STREAM: &str = "org.matte.player.v1.OpenStream";
+pub const STREAM_BOUNDS: &str = "org.matte.player.v1.StreamBounds";
+pub const STREAM_PLAY: &str = "org.matte.player.v1.StreamPlay";
+pub const STREAM_PAUSE: &str = "org.matte.player.v1.StreamPause";
+pub const CLOSE_STREAM: &str = "org.matte.player.v1.CloseStream";
+pub const ERROR_STREAM_REFUSED: &str = "org.matte.player.v1.StreamRefused";
+/// `Event::url` of a stream's events.
+pub const STREAM_URL: &str = "stream";
 
 pub const ERROR_BAD_URL: &str = "org.matte.player.v1.BadUrl";
 pub const ERROR_BAD_PICTURE: &str = "org.matte.player.v1.BadPicture";
@@ -140,6 +148,17 @@ pub struct Play {
     pub skip: Option<Vec<Skip>>,
 }
 
+/// A stream the app feeds: its pipes are the call's fds.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OpenStream {
+    #[serde(default)]
+    pub video_fd: Option<i64>,
+    #[serde(default)]
+    pub audio_fd: Option<i64>,
+    pub audio_offset_ms: i64,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EventKind {
@@ -156,6 +175,8 @@ pub struct Event {
     pub duration_ms: i64,
     #[serde(default)]
     pub paused: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dropped_frames: Option<i64>,
     #[serde(default)]
     pub finished: Option<bool>,
     #[serde(default)]

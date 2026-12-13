@@ -52,6 +52,7 @@ const CLEAR: PremultipliedRgbaColor = PremultipliedRgbaColor {
 
 pub struct VideoLayer {
     ring: Ring,
+    bounds: Option<[u32; 4]>,
     /// The UI, premultiplied RGBA, at the screen's size.
     pub overlay: Vec<PremultipliedRgbaColor>,
     /// Rows where the overlay has something.
@@ -132,7 +133,58 @@ pub struct Spare {
     ui_hdr: Vec<u32>,
 }
 
+// Scale both edges so adjoining rectangles round to the same pixel.
+fn placed(
+    bounds: Option<[u32; 4]>,
+    dst: (i32, i32, u32, u32),
+    screen: (u32, u32),
+) -> (i32, i32, u32, u32) {
+    let Some([x, y, w, h]) = bounds else {
+        return dst;
+    };
+    let axis = |p: u32, n: u32, sz: u32| {
+        let edge = |v: u32| (v * sz + 5000) / 10000;
+        let start = edge(p).min(sz.saturating_sub(1));
+        (start, (edge(p + n) - start).max(1))
+    };
+    let (left, width) = axis(x, w, screen.0);
+    let (top, height) = axis(y, h, screen.1);
+    // The player has already aspect-fitted the video to the full output.
+    let scale = |p: i32, n: u32, s: u32| (p as f64 * n as f64 / s as f64).round() as i32;
+    (
+        left as i32 + scale(dst.0, width, screen.0),
+        top as i32 + scale(dst.1, height, screen.1),
+        scale(dst.2 as i32, width, screen.0).max(1) as u32,
+        scale(dst.3 as i32, height, screen.1).max(1) as u32,
+    )
+}
+
+#[test]
+fn app_bounds_preserve_letterboxing() {
+    assert_eq!(
+        placed(
+            Some([5000, 0, 5000, 5000]),
+            (0, 120, 3840, 1920),
+            (3840, 2160)
+        ),
+        (1920, 60, 1920, 960)
+    );
+    assert_eq!(
+        placed(None, (10, 20, 800, 400), (1920, 1080)),
+        (10, 20, 800, 400)
+    );
+}
+
 impl VideoLayer {
+    pub fn set_bounds(&mut self, rect: [u32; 4]) {
+        let [x, y, w, h] = rect;
+        if w == 0 || h == 0 || x.saturating_add(w) > 10000 || y.saturating_add(h) > 10000 {
+            return;
+        }
+        self.bounds = (rect != [0, 0, 10000, 10000]).then_some(rect);
+        self.fresh = true;
+    }
+
     /// Show the ring at `path`, reusing `spare`'s buffers when they are of
     /// the screen's size (their old contents don't matter: the layer
     /// starts `fresh`, so all of the UI is drawn again before it is read).
@@ -185,6 +237,7 @@ impl VideoLayer {
         };
         Ok(Self {
             ring,
+            bounds: None,
             overlay,
             rows: vec![false; h as usize],
             width: w as usize,
@@ -290,7 +343,7 @@ impl VideoLayer {
                 let (transfer, tone, peak) = f.hdr;
                 let draw = YuvDraw {
                     src: [0, 0, w, h],
-                    dst: (0, 0, w, h),
+                    dst: placed(self.bounds, (0, 0, w, h), screen),
                     encoding: encoding(f.encoding),
                     full_range: f.full_range,
                     transfer,
@@ -323,6 +376,7 @@ impl VideoLayer {
             return c.draw(
                 screen,
                 Some(&Frame::Bgrx {
+                    dst: placed(self.bounds, (0, 0, w, h), screen),
                     size: (w, h),
                     stride: self.ring.stride(),
                     pixels: self.ring.frame(slot),
@@ -341,7 +395,7 @@ impl VideoLayer {
         }
         let draw = YuvDraw {
             src: f.src,
-            dst: f.dst,
+            dst: placed(self.bounds, f.dst, screen),
             encoding: encoding(f.encoding),
             full_range: f.full_range,
             transfer: f.hdr.map_or(0, |h| h.0),
@@ -513,7 +567,7 @@ impl VideoLayer {
         Ok(Placement {
             fb: self.imported[i].as_ref().unwrap().handle(),
             src: f.src,
-            dst: f.dst,
+            dst: placed(self.bounds, f.dst, (self.width as u32, self.height as u32)),
             encoding: match f.encoding {
                 Encoding::Bt601 => 0,
                 Encoding::Bt709 => 1,
@@ -804,17 +858,27 @@ impl VideoLayer {
         let w = self.width.min(stride);
         let rows = self.height.min(dst.len() / stride.max(1));
         let n = vw.min(w);
+        let target = self.bounds.map(|b| {
+            let size = (self.width as u32, self.height as u32);
+            let (x, y, w, h) = placed(Some(b), (0, 0, size.0, size.1), size);
+            (x as usize, y as usize, w as usize, h as usize)
+        });
         for y in 0..rows {
             // The picture's row (none before the first frame, or below a
             // ring of another size during a mode change).
+            let sy = match target {
+                Some((_, top, _, h)) if (top..top + h).contains(&y) => (y - top) * vh / h,
+                Some(_) => vh,
+                None => y,
+            };
             let src: Option<&[u32]> = match frame {
-                Some(f) if y < vh => Some(unsafe {
-                    std::slice::from_raw_parts(f[y * src_stride..].as_ptr() as *const u32, n)
+                Some(f) if sy < vh => Some(unsafe {
+                    std::slice::from_raw_parts(f[sy * src_stride..].as_ptr() as *const u32, n)
                 }),
                 _ => None,
             };
             let out = &mut dst[y * stride..y * stride + w];
-            if !self.rows[y] {
+            if target.is_none() && !self.rows[y] {
                 match src {
                     Some(s) => {
                         out[..n].copy_from_slice(s);
@@ -826,6 +890,13 @@ impl VideoLayer {
             }
             let row = &mut self.row[..w];
             match src {
+                Some(s) if target.is_some() && n > 0 => {
+                    let (left, _, width, _) = target.unwrap();
+                    row.fill(0);
+                    for (i, pixel) in row.iter_mut().skip(left).take(width).enumerate() {
+                        *pixel = s[i * n / width];
+                    }
+                }
                 Some(s) => {
                     row[..n].copy_from_slice(s);
                     row[n..].fill(0);

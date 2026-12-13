@@ -294,6 +294,7 @@ impl Link {
                     position_ms: p.position_ms as i64,
                     duration_ms: p.duration_ms as i64,
                     paused: Some(p.paused),
+                    dropped_frames: p.dropped_frames.map(|n| n as i64),
                     finished: None,
                     error: None,
                 },
@@ -306,6 +307,7 @@ impl Link {
                     position_ms: r.position_ms as i64,
                     duration_ms: r.duration_ms as i64,
                     paused: None,
+                    dropped_frames: None,
                     finished: Some(r.finished),
                     error: r.error.clone(),
                 },
@@ -553,7 +555,7 @@ fn serve_media(s: UnixStream, api: &str, link: &Link, generation: u64, sink: &Si
         rpc::reply(c, &Empty {}, false, &[]).map_err(|_| Fault::permission_denied())
     };
     loop {
-        let Ok(req) = rpc::recv_request(&mut c) else {
+        let Ok(mut req) = rpc::recv_request(&mut c) else {
             return;
         };
         if rpc::builtin(&mut c, &req, "shell", &[(interface, idl_text)]).unwrap_or(true) {
@@ -578,6 +580,79 @@ fn serve_media(s: UnixStream, api: &str, link: &Link, generation: u64, sink: &Si
                 to_shell(AppRequest::PlayMusic(m));
                 ok(&mut c)
             }),
+            player::OPEN_STREAM => req.params::<player::OpenStream>().and_then(|p| {
+                let mut fds = std::mem::take(&mut req.fds);
+                let mut take = |i: Option<i64>| -> Result<Option<std::os::fd::OwnedFd>, Fault> {
+                    match i {
+                        None => Ok(None),
+                        Some(i) => usize::try_from(i)
+                            .ok()
+                            .filter(|&i| i < fds.len())
+                            .map(|i| Some(fds.remove(i)))
+                            .ok_or_else(|| {
+                                Fault::new(
+                                    player::ERROR_STREAM_REFUSED,
+                                    serde_json::json!({ "reason": "no such fd" }),
+                                )
+                            }),
+                    }
+                };
+                // Audio first: removing it doesn't move a lower video index.
+                let (vi, ai) = (p.video_fd, p.audio_fd);
+                let (video, audio) = if ai.unwrap_or(-1) > vi.unwrap_or(-1) {
+                    let a = take(ai)?;
+                    (take(vi)?, a)
+                } else {
+                    let v = take(vi)?;
+                    (v, take(ai)?)
+                };
+                if video.is_none() && audio.is_none() {
+                    return Err(Fault::new(
+                        player::ERROR_STREAM_REFUSED,
+                        serde_json::json!({ "reason": "neither video nor sound" }),
+                    ));
+                }
+                let pipes = super::stream_pipes::open(generation, video, audio).map_err(|e| {
+                    log::warn!("stream: {e}");
+                    Fault::new(
+                        player::ERROR_STREAM_REFUSED,
+                        serde_json::json!({ "reason": e }),
+                    )
+                })?;
+                to_shell(AppRequest::Stream(matte_ipc::app::StreamRequest::Start {
+                    video: pipes.video,
+                    audio: pipes.audio,
+                    audio_offset_ms: p.audio_offset_ms,
+                }));
+                ok(&mut c)
+            }),
+            player::STREAM_BOUNDS => req.params::<ui::Rect>().and_then(|p| {
+                let valid = |pos: i64, size: i64| {
+                    (1..=10000).contains(&size) && (0..=10000 - size).contains(&pos)
+                };
+                if !valid(p.x, p.w) || !valid(p.y, p.h) {
+                    return Err(Fault::new(
+                        player::ERROR_STREAM_REFUSED,
+                        serde_json::json!({"reason":"bounds outside the stage"}),
+                    ));
+                }
+                to_shell(AppRequest::Stream(matte_ipc::app::StreamRequest::Bounds {
+                    rect: [p.x as u32, p.y as u32, p.w as u32, p.h as u32],
+                }));
+                ok(&mut c)
+            }),
+            player::STREAM_PLAY => {
+                to_shell(AppRequest::Stream(matte_ipc::app::StreamRequest::Play));
+                ok(&mut c)
+            }
+            player::STREAM_PAUSE => {
+                to_shell(AppRequest::Stream(matte_ipc::app::StreamRequest::Pause));
+                ok(&mut c)
+            }
+            player::CLOSE_STREAM => {
+                to_shell(AppRequest::Stream(matte_ipc::app::StreamRequest::Stop));
+                ok(&mut c)
+            }
             method @ (player::EVENTS | music::EVENTS) if req.more => {
                 let stream = c
                     .stream()

@@ -20,7 +20,7 @@
 //! `lifecycle` always, `storage` with a `storage.shared.*` permission,
 //! `player`, `content`, `notify` and `audio` when `min_api` names them.
 
-use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Mutex;
@@ -390,6 +390,53 @@ impl App {
     pub fn play(&self, request: &matte_api::player::Play) -> Result<(), Error> {
         let mut c = connect("player")?;
         rpc::call::<_, Empty>(&mut c, matte_api::player::PLAY, request, &[]).map(|_| ())
+    }
+
+    /// Play what the app writes into these
+    /// pipes (the read ends; IVF video, ADTS sound) under its UI. It opens
+    /// paused: [`App::stream_play`] starts it. Its news comes on
+    /// [`App::player_events`] with url `"stream"`.
+    pub fn open_stream(
+        &self,
+        video: Option<BorrowedFd>,
+        audio: Option<BorrowedFd>,
+        audio_offset_ms: i64,
+    ) -> Result<(), Error> {
+        let fds: Vec<BorrowedFd> = video.into_iter().chain(audio).collect();
+        let req = matte_api::player::OpenStream {
+            video_fd: video.map(|_| 0),
+            audio_fd: audio.map(|_| if video.is_some() { 1 } else { 0 }),
+            audio_offset_ms,
+        };
+        let mut c = connect("player")?;
+        rpc::call::<_, Empty>(&mut c, matte_api::player::OPEN_STREAM, &req, &fds).map(|_| ())
+    }
+
+    /// Position the app's video in ten-thousandths of the stage and request
+    /// dropped frame counts with subsequent stream progress reports.
+    pub fn stream_bounds(&self, rect: Rect) -> Result<(), Error> {
+        let mut c = connect("player")?;
+        rpc::call::<_, Empty>(&mut c, player::STREAM_BOUNDS, &rect, &[]).map(|_| ())
+    }
+
+    /// Play the stream.
+    pub fn stream_play(&self) -> Result<(), Error> {
+        self.stream_call(matte_api::player::STREAM_PLAY)
+    }
+
+    /// Hold it.
+    pub fn stream_pause(&self) -> Result<(), Error> {
+        self.stream_call(matte_api::player::STREAM_PAUSE)
+    }
+
+    /// End it; closing the pipes does too.
+    pub fn close_stream(&self) -> Result<(), Error> {
+        self.stream_call(matte_api::player::CLOSE_STREAM)
+    }
+
+    fn stream_call(&self, method: &str) -> Result<(), Error> {
+        let mut c = connect("player")?;
+        rpc::call::<_, Empty>(&mut c, method, &Empty {}, &[]).map(|_| ())
     }
 
     /// Where playback is and how it ended, one event at a time (`player`).

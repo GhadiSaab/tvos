@@ -867,6 +867,13 @@ impl Host for KmsHost {
         });
     }
 
+    fn stream_bounds(&self, rect: [u32; 4]) {
+        if let Some(v) = self.video.borrow_mut().as_mut() {
+            v.set_bounds(rect);
+            self.redraw_all.set(true);
+        }
+    }
+
     fn video_totals(&self) -> Option<crate::platform::video::FrameTotals> {
         self.video.borrow().as_ref().map(|v| v.totals)
     }

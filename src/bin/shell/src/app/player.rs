@@ -215,6 +215,7 @@ impl Shell {
         self.preview_yield();
         // One player: an app's sound stops for this.
         self.audio_stop(Some("Something else is playing".into()));
+        self.stream_stop(Some("Something else is playing".into()), false);
         self.load_poster(now.about.as_ref().and_then(|a| a.poster.clone()));
         self.player.now = Some(now);
         self.player.stats = None;
@@ -358,7 +359,7 @@ impl Shell {
 
     /// Tell the player the screen its frames are for: size, signal, and
     /// whether GPU frames can go on a display plane as they are.
-    fn send_output(&self) {
+    pub(super) fn send_output(&self) {
         if let Some(caps) = self.display_caps() {
             self.services.player(PlayerCommand::DisplayCaps { caps });
         }
@@ -459,6 +460,9 @@ impl Shell {
         if self.preview_event(&ev) {
             return;
         }
+        if self.stream_player_event(&ev) {
+            return;
+        }
         if self.audio_player_event(&ev) {
             return;
         }
@@ -485,6 +489,7 @@ impl Shell {
                 if title != self.player.title || self.player.info.is_some() || !self.title_wanted()
                 {
                     log::info!("player: {} opened after it was left; ignored", info.uri);
+                    self.stream_opened_late(title);
                     return;
                 }
                 if !self.music_opened(&info) {

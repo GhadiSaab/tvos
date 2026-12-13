@@ -102,6 +102,33 @@ pub enum AppRequest {
     /// app stays on screen (decision 0041). Only when `Welcome::features`
     /// has [`FEATURE_AUDIO_STREAM`].
     Audio(AudioRequest),
+    /// Video and sound the app feeds, played by
+    /// the system player under the app's UI (`org.matte.player.v1`'s
+    /// `OpenStream`, sandboxed apps only).
+    Stream(StreamRequest),
+}
+
+/// An app-fed stream. Tagged `call`, inside an `AppRequest`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "call", rename_all = "kebab-case")]
+pub enum StreamRequest {
+    /// Open it, paused: the pipes the shell made in its run folder and
+    /// pumps the app's into (IVF video, ADTS sound), and where the sound
+    /// starts on the video's timeline. A stream already open ends first.
+    Start {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        video: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        audio: Option<String>,
+        audio_offset_ms: i64,
+    },
+    /// Top-left and size, in ten-thousandths of the stage.
+    Bounds {
+        rect: [u32; 4],
+    },
+    Play,
+    Pause,
+    Stop,
 }
 
 /// `Welcome::features`: the shell plays an app's own sound
@@ -382,6 +409,8 @@ pub struct Chapter {
 /// `PlaybackEnded` follows when it stops.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlaybackProgress {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dropped_frames: Option<u64>,
     pub url: String,
     pub position_ms: u64,
     /// The title's length; 0 when unknown (a stream).

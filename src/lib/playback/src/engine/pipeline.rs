@@ -1323,6 +1323,114 @@ mod tests {
         );
     }
 
+    /// An app-fed stream, as Cobalt's punch-out
+    /// player writes it: VP9 in IVF and AAC in ADTS, each into a pipe of
+    /// its own, in pieces. Both play, on one timeline, until the app closes
+    /// the pipes.
+    #[test]
+    fn an_apps_video_stream_plays_from_two_pipes() {
+        let Some(v) = make(
+            "app.ivf",
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=320x240:rate=25:duration=2",
+                "-c:v",
+                "libvpx-vp9",
+                "-deadline",
+                "realtime",
+                "-f",
+                "ivf",
+            ],
+        ) else {
+            return;
+        };
+        let Some(a) = make(
+            "app.aac",
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=2",
+                "-c:a",
+                "aac",
+                "-f",
+                "adts",
+            ],
+        ) else {
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("matte-pipeline-{}", std::process::id()));
+        let fifo = |name: &str, from: String| {
+            let path = dir.join(name);
+            let _ = std::fs::remove_file(&path);
+            let c = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
+            assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+            let p = path.clone();
+            let writer = std::thread::spawn(move || {
+                use std::io::Write;
+                let bytes = std::fs::read(from).unwrap();
+                let mut f = std::fs::OpenOptions::new().write(true).open(p).unwrap();
+                for piece in bytes.chunks(4096) {
+                    if f.write_all(piece).is_err() {
+                        return;
+                    }
+                }
+            });
+            (path.to_string_lossy().into_owned(), writer)
+        };
+        let (vp, vw) = fifo("app-video.ivf", v);
+        let (ap, aw) = fifo("app-audio.aac", a);
+        let input = CustomInput {
+            live: true,
+            video: Some(SourceSpec {
+                format: Some("ivf".into()),
+                ..SourceSpec::new(vp)
+            }),
+            audio: vec![AudioSpec {
+                source: SourceSpec {
+                    format: Some("aac".into()),
+                    ..SourceSpec::new(ap)
+                },
+                language: None,
+                title: None,
+                default: true,
+            }],
+            ..Default::default()
+        };
+        let mut p = Pipeline::custom(input, Arc::new(|| false)).expect("opens");
+        assert!(p.info().video.is_some(), "it has a picture");
+        p.set_video_output(320, 240);
+        p.set_audio_output(48_000, 2, 16).unwrap();
+        let (mut frames, mut last_v, mut last_a, mut sound) = (0, -1i64, -1i64, 0usize);
+        loop {
+            match p.next_frame().unwrap() {
+                Frame::Video(Some(t)) => {
+                    assert!(t > last_v, "video times go up");
+                    last_v = t;
+                    frames += 1;
+                }
+                Frame::Audio(t) => {
+                    if let Some(t) = t {
+                        last_a = last_a.max(t);
+                    }
+                    sound += p.audio().unwrap().len();
+                }
+                Frame::End => break,
+                _ => {}
+            }
+        }
+        vw.join().unwrap();
+        aw.join().unwrap();
+        assert!(frames >= 45, "two seconds of pictures: {frames}");
+        assert!(sound > 0, "sound came through");
+        assert!(
+            (1_800_000..=2_100_000).contains(&last_v) && (1_800_000..=2_100_000).contains(&last_a),
+            "both reach two seconds: video {last_v}, sound {last_a}"
+        );
+    }
+
     /// The first video frame from here on: its time.
     fn next_video(p: &mut Pipeline) -> i64 {
         loop {

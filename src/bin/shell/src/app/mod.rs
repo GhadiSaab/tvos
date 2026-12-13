@@ -24,6 +24,7 @@ use matte_ipc::app::AppEvent;
 use matte_ipc::*;
 use matte_settings::{KeyboardLayout, PowerButton, Store};
 
+mod app_stream;
 mod apps_view;
 mod audio_stream;
 mod featured_view;
@@ -43,6 +44,7 @@ mod tracks;
 mod trickplay;
 mod volume;
 
+use app_stream::*;
 use apps_view::*;
 use audio_stream::*;
 use featured_view::*;
@@ -162,6 +164,11 @@ pub struct Shell {
     music: MusicView,
     /// An app's audio stream (decision 0041).
     app_audio: Option<AudioStream>,
+    /// An app-fed stream under its UI (`app_stream`).
+    app_stream: Option<AppStream>,
+    /// The player's title of the last app stream that ended: one it
+    /// finishes opening after that is stopped (`stream_opened_late`).
+    stream_left: Option<u64>,
     revert_mode_at: Option<Instant>,
     mode_switched: bool,
     /// VRR is on for the current video (seamless matching).
@@ -325,6 +332,8 @@ impl Shell {
             player: PlayerView::default(),
             music: MusicView::default(),
             app_audio: None,
+            app_stream: None,
+            stream_left: None,
             revert_mode_at: None,
             mode_switched: false,
             vrr_on: false,

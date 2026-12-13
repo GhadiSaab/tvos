@@ -75,6 +75,8 @@ pub trait Host {
     /// Show the player's video frames (the ring at `path`) under the UI, or
     /// stop (None). Backends without a display of their own ignore it.
     fn video(&self, _path: Option<&str>) {}
+    /// Position an app-fed video under its UI.
+    fn stream_bounds(&self, _rect: [u32; 4]) {}
     /// How the video's frames reached the screen so far.
     fn video_totals(&self) -> Option<crate::platform::video::FrameTotals> {
         None

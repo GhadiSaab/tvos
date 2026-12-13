@@ -197,6 +197,7 @@ mod tests {
                 scale: 2.0,
             },
             AppEvent::PlaybackProgress(PlaybackProgress {
+                dropped_frames: None,
                 url: "x".into(),
                 position_ms: 1,
                 duration_ms: 2,

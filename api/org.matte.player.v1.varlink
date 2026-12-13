@@ -85,12 +85,32 @@ method Events() -> (
   position_ms: int,
   # 0 when unknown (a stream)
   duration_ms: int,
+  # Video frames missed by the shell for a positioned stream.
+  dropped_frames: ?int,
   paused: ?bool,
   finished: ?bool,
   # why it couldn't be played, for the viewer
   error: ?string
 )
 
+# A stream the app feeds and controls, played
+# under its UI (Starboard's punch-out). The app downloads and demuxes; the
+# player only decodes and shows. video_fd and audio_fd are the indices,
+# among the call's fds (SCM_RIGHTS), of the read ends of pipes: video in
+# IVF (VP9, AV1), sound in ADTS (AAC). audio_offset_ms: where the sound
+# starts on the video's timeline. It opens paused: StreamPlay starts it.
+# The app's frame shows the video wherever it is transparent. Events says
+# where it is, with url "stream". One per app; the app on screen only.
+method OpenStream(video_fd: ?int, audio_fd: ?int, audio_offset_ms: int) -> ()
+# Rectangle in ten-thousandths of the stage. Only for the caller's own
+# stream. Requests dropped frame counts with subsequent progress reports.
+method StreamBounds(x: int, y: int, w: int, h: int) -> ()
+method StreamPlay() -> ()
+method StreamPause() -> ()
+# Ends it: also when the app closes the pipes or leaves the screen.
+method CloseStream() -> ()
+
+error StreamRefused (reason: string)
 error BadUrl (reason: string)
 error BadPicture (path: string, reason: string)
 error TooMuch (what: string, max: int)

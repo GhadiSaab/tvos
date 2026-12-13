@@ -117,6 +117,7 @@ pub enum Frame<'a> {
     /// or (`deep`) XRGB2101010, already in the TV's HDR signal. `new`:
     /// other pixels than the last time (they are uploaded).
     Bgrx {
+        dst: (i32, i32, u32, u32),
         size: (u32, u32),
         stride: usize,
         pixels: &'a [u8],
@@ -1400,6 +1401,7 @@ impl Compositor {
         match frame {
             None => {}
             Some(Frame::Bgrx {
+                dst,
                 size,
                 stride,
                 pixels,
@@ -1417,7 +1419,8 @@ impl Compositor {
                 gl.use_program(Some(p.program));
                 gl.uniform_1_f32(p.y_dir.as_ref(), self.y_dir);
                 gl.uniform_2_f32(p.loc[0].as_ref(), screen.0 as f32, screen.1 as f32);
-                gl.uniform_4_f32(p.loc[1].as_ref(), 0.0, 0.0, size.0 as f32, size.1 as f32);
+                let (x, y, w, h) = *dst;
+                gl.uniform_4_f32(p.loc[1].as_ref(), x as f32, y as f32, w as f32, h as f32);
                 gl.uniform_4_f32(p.loc[2].as_ref(), 0.0, 0.0, 1.0, 1.0);
                 gl.uniform_1_i32(p.loc[3].as_ref(), 0);
                 gl.uniform_1_f32(p.loc[4].as_ref(), 1.0);
@@ -1441,7 +1444,8 @@ impl Compositor {
                 gl.use_program(Some(p.program));
                 gl.uniform_1_f32(p.y_dir.as_ref(), self.y_dir);
                 gl.uniform_2_f32(p.loc[0].as_ref(), screen.0 as f32, screen.1 as f32);
-                gl.uniform_4_f32(p.loc[1].as_ref(), 0.0, 0.0, size.0 as f32, size.1 as f32);
+                let (x, y, w, h) = draw.dst;
+                gl.uniform_4_f32(p.loc[1].as_ref(), x as f32, y as f32, w as f32, h as f32);
                 gl.uniform_4_f32(p.loc[2].as_ref(), 0.0, 0.0, 1.0, 1.0);
                 gl.uniform_1_i32(p.loc[3].as_ref(), 0);
                 gl.uniform_1_i32(p.loc[4].as_ref(), 0);

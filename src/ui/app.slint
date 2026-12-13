@@ -37,7 +37,7 @@ export component AppWindow inherits Window {
     preferred-height: 1080px;
     // While video plays, the shell draws the frames under the UI: every
     // pixel the UI doesn't paint shows the picture.
-    background: root.player-video ? transparent : black;
+    background: root.player-video || root.app-video ? transparent : black;
     default-font-family: Theme.ui-font;
 
     // Remote input from the desktop backend (winit keyboard). Device
@@ -126,6 +126,8 @@ export component AppWindow inherits Window {
     in property <bool> player-opening;
     in property <bool> player-controls: true;
     in property <bool> player-video;
+    // An app's stream plays under the app's frame (`app_stream.rs`).
+    in property <bool> app-video;
     in property <[string]> player-badges;
     in property <string> player-ends-at;
     in property <[BarSegment]> player-segments;
@@ -231,7 +233,7 @@ export component AppWindow inherits Window {
             return reject;
         }
 
-        Rectangle { background: root.player-video ? transparent : Theme.ground; }
+        Rectangle { background: root.player-video || root.app-video ? transparent : Theme.ground; }
 
         Layer {
             shown: root.screen == 1;
@@ -278,7 +280,7 @@ export component AppWindow inherits Window {
             Rectangle {
                 width: 1920px;
                 height: 1080px;
-                background: Theme.ground;
+                background: root.app-video ? transparent : Theme.ground;
                 if !root.app-has-frame: VerticalLayout {
                     alignment: center;
                     spacing: 24px;
@@ -617,7 +619,7 @@ export component AppWindow inherits Window {
         Image {
             width: parent.width;
             height: parent.height;
-            visible: !root.player-video;
+            visible: !root.player-video && !root.app-video;
             source: root.grain;
             horizontal-tiling: repeat;
             vertical-tiling: repeat;

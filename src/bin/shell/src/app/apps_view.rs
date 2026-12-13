@@ -391,6 +391,7 @@ impl Shell {
                 r.send(&AppEvent::Open { uri });
                 self.apps.running.push(r);
                 self.audio_follow_top();
+                self.stream_follow_top();
                 self.nav.open_app();
                 if let Some(ui) = self.ui.upgrade() {
                     ui.set_app_name(entry.manifest.name.as_str().into());
@@ -469,6 +470,7 @@ impl Shell {
             r.stop(self.apps.stop_timeout);
         }
         self.audio_follow_top();
+        self.stream_follow_top();
         self.system_news();
     }
 
@@ -515,6 +517,7 @@ impl Shell {
             self.set_app_banner(&ui, &r.id);
         }
         self.audio_follow_top();
+        self.stream_follow_top();
         self.system_news();
     }
 
@@ -744,6 +747,7 @@ impl Shell {
                 self.live_answer(&id, req)
             }
             AppRequest::Audio(a) => self.app_audio(generation, top, a),
+            AppRequest::Stream(s) => self.app_stream(generation, top, s),
         }
     }
 
@@ -815,6 +819,7 @@ impl Shell {
         };
         if let Some(r) = self.running(generation) {
             r.send(&AppEvent::PlaybackProgress(PlaybackProgress {
+                dropped_frames: None,
                 url,
                 position_ms,
                 duration_ms,
