@@ -371,6 +371,9 @@ export component ListRow {
             size: 24px;
             color: root.focused ? Theme.on-focus-2 : Theme.text-2;
         }
+        // At most 45% of the row, wrapped on the right: a long value (a
+        // network's DNS servers) must not squeeze the label and its
+        // description into a sliver, nor run off the row.
         if root.kind != 1 && root.kind != 4 && root.value != "": Text {
             text: root.value;
             color: root.focused ? Theme.on-focus-2 : root.tone-color;
@@ -378,6 +381,10 @@ export component ListRow {
             font-size: 22px;
             font-weight: 500;
             vertical-alignment: center;
+            horizontal-alignment: right;
+            max-width: root.width * 0.45;
+            wrap: word-wrap;
+            overflow: elide;
         }
         if root.kind == 1: Switch {
             y: (parent.height - self.height) / 2;

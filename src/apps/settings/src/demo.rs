@@ -293,6 +293,17 @@ pub fn step(s: &mut Settings, step: &str) -> bool {
             ipv6_dns: vec![],
             manual_dns: vec![],
         };
+        // Wi-Fi from a box router that hands out several DNS servers, IPv6
+        // ones too: a long DNS row.
+        let mut wifi = iface("wlan0", LinkKind::Wifi, "02:00:00:00:00:00", "192.168.1.21");
+        if let Some(c) = wifi.ipv4.as_mut() {
+            c.dns = vec![
+                "192.168.1.1".into(),
+                "192.0.2.14".into(),
+                "192.0.2.15".into(),
+            ];
+        }
+        wifi.ipv6_dns = vec!["2001:db8:b90:a0:7604:46b0:4977:1".into()];
         let status = NetStatus {
             interfaces: vec![
                 iface(
@@ -301,7 +312,7 @@ pub fn step(s: &mut Settings, step: &str) -> bool {
                     "52:54:00:12:34:56",
                     "192.168.1.20",
                 ),
-                iface("wlan0", LinkKind::Wifi, "02:00:00:00:00:00", "192.168.1.21"),
+                wifi,
             ],
             wifi: Some(WifiStatus {
                 device: "wlan0".into(),
