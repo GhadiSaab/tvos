@@ -96,6 +96,7 @@ impl Runner {
         }
         let spec = spec::generate(&spec::Input {
             manifest: &l.manifest,
+            board: std::fs::read_to_string("/etc/matte/board").ok().as_deref(),
             uid: l.uid,
             root_uid: l.root_uid,
             rootfs: rootfs.clone(),

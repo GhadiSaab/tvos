@@ -7,6 +7,11 @@ function (`matte-sandbox`, `src/lib/sandbox`, golden-tested), run with
 are not containerized; they are registered in appd with `class: system`
 and keep running as they do (decision 0022).
 
+**Board-specific GPU settings.** For apps with the GPU permission, appd
+passes the board name from `/etc/matte/board` as `MATTE_BOARD`. This lets
+one ARM64 app adapt rendering and playback to the Pi model. Missing or
+invalid names are omitted. The host file stays outside the sandbox.
+
 **No systemd** (decision 0006 stands; the plan asked for transient units).
 `matte-appd` is a service of `services.toml`, and it is crun's parent:
 it starts `crun run` for an app, waits for it, kills it with `crun kill`,

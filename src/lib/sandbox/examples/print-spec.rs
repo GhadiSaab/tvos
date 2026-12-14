@@ -17,6 +17,7 @@ fn main() {
         data: data.into(),
         cache: cache.into(),
         sockets: sockets.into(),
+        board: None,
         foreground: true,
     });
     println!("{}", serde_json::to_string_pretty(&spec).unwrap());

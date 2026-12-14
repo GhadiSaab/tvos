@@ -25,6 +25,7 @@ fn input(m: &am::Manifest) -> Input<'_> {
         data: base.join("data"),
         cache: base.join("cache"),
         sockets: "/run/appd/com.example.player/sockets".into(),
+        board: None,
         foreground: true,
     }
 }
@@ -307,4 +308,20 @@ fn gpu_permission_exposes_render_node_and_runtime_only() {
     assert!(env.contains(&format!("LD_LIBRARY_PATH={}", spec::GPU_LIB_DIR).as_str()));
     assert!(env.contains(&format!("GBM_BACKENDS_PATH={}/gbm", spec::GPU_LIB_DIR).as_str()));
     assert!(env.contains(&format!("LIBGL_DRIVERS_PATH={}/dri", spec::GPU_LIB_DIR).as_str()));
+}
+
+#[test]
+fn gpu_apps_receive_the_board_name_only() {
+    for (permissions, board, expected) in [
+        (r#""gpu""#, "rpi3\n", true),
+        (r#""gpu""#, "bad=name", false),
+        ("", "rpi3", false),
+    ] {
+        let m = manifest(permissions, "aarch64");
+        let mut i = input(&m);
+        i.board = Some(board);
+        let spec = spec::generate(&i);
+        let env = spec["process"]["env"].as_array().unwrap();
+        assert_eq!(env.iter().any(|e| e == "MATTE_BOARD=rpi3"), expected);
+    }
 }

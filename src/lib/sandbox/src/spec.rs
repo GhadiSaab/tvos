@@ -16,6 +16,8 @@ pub struct Input<'a> {
     pub manifest: &'a Manifest,
     /// The app's host uid (and gid): 1000 inside.
     pub uid: u32,
+    /// Host board identifier for GPU apps, if available.
+    pub board: Option<&'a str>,
     /// The host uid (and gid) of root inside: mapped so the runtime can set
     /// the container up, owning nothing, never with a capability.
     pub root_uid: u32,
@@ -78,6 +80,11 @@ pub fn generate(i: &Input) -> Value {
         "TMPDIR=/tmp".into(),
     ];
     if m.gpu() {
+        if let Some(board) = i.board.map(str::trim).filter(|b| {
+            !b.is_empty() && b.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_".contains(&c))
+        }) {
+            env.push(format!("MATTE_BOARD={board}"));
+        }
         env.push(format!("LD_LIBRARY_PATH={GPU_LIB_DIR}"));
         env.push(format!("GBM_BACKENDS_PATH={GPU_LIB_DIR}/gbm"));
         env.push(format!("LIBGL_DRIVERS_PATH={GPU_LIB_DIR}/dri"));
