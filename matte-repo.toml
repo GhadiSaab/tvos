@@ -58,3 +58,21 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAErKHNe3VjpqL86BwwNDov5aBAJE/6
 AIfMozQ0TGFdbHdu+GMSc9twmhkymgTCuB4D7i4l4q42/OsVnX0Ml7c64A==
 -----END PUBLIC KEY-----
 """ }]
+
+[[apps]]
+id = "dev.ghadisaab.cobalt"
+oci = "ghcr.io/ghadisaab/matte-cobalt"
+name = "Cobalt"
+summary = "YouTube on your TV, with the remote"
+description = "Browse YouTube, search for videos and control playback with the remote. Cobalt runs the YouTube TV interface on Matte. This build requires GPU support and an x86-64 device."
+color = "#DC2626"
+mono = "Co"
+icon = "https://raw.githubusercontent.com/GhadiSaab/matte-cobalt/main/assets/banner.png"
+categories = ["video"]
+# Cobalt's release signing key from GhadiSaab/matte-cobalt.
+keys = [{ id = "2026-12", pem = """
+-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEal6vtlUtdgGMfNaWdCQHIxWNe4yG
+cQBpBAOSck/pXQE9IOFDTpEY0h7dHvxOEJ0YRWPSAykKwTzDkrWm2WZzdg==
+-----END PUBLIC KEY-----
+""" }]

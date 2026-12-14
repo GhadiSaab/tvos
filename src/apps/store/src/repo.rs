@@ -546,6 +546,12 @@ mod tests {
             .find(|a| a.id == "dev.ghadisaab.encore")
             .expect("Encore is listed");
         assert_eq!(e.source, Source::Oci("ghcr.io/ghadisaab/encore".into()));
+        let c = i
+            .apps
+            .iter()
+            .find(|a| a.id == "dev.ghadisaab.cobalt")
+            .expect("Cobalt is listed");
+        assert_eq!(c.source, Source::Oci("ghcr.io/ghadisaab/matte-cobalt".into()));
     }
 
     #[test]
