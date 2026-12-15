@@ -50,8 +50,18 @@ pub fn open(
 
 /// Take the named pipes away: their copies stop.
 pub fn remove(paths: &[&str]) {
+    use std::os::unix::fs::OpenOptionsExt;
     for p in paths {
+        // Unlink alone strands a player already blocked in open(O_RDONLY)
+        // if the pump hasn't connected yet. Keep a writer across unlink so
+        // that reader gets EOF, and later opens see ENOENT. Never wait here.
+        let writer = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+            .open(p);
         let _ = std::fs::remove_file(p);
+        drop(writer);
     }
 }
 
@@ -113,4 +123,27 @@ fn pump(mut from: std::fs::File, path: &PathBuf) {
         total += n as u64;
     }
     log::info!("stream: {} done after {total} bytes", path.display());
+}
+
+#[test]
+fn closing_preview_releases_waiting_player() {
+    use std::sync::mpsc;
+    let path = std::env::temp_dir().join(format!("preview-{}.ivf", std::process::id()));
+    make_fifo(&path).unwrap();
+    let reader = path.clone();
+    let (tx, rx) = mpsc::channel();
+    let thread = std::thread::spawn(move || {
+        let result = std::fs::File::open(reader).and_then(|mut f| f.read(&mut [0]));
+        tx.send(result).unwrap();
+    });
+    // Wait for the reader, without connecting a real writer. A reader
+    // racing removal can also get ENOENT, which is a clean cancellation.
+    std::thread::sleep(Duration::from_millis(30));
+    remove(&[path.to_str().unwrap()]);
+    match rx.recv_timeout(Duration::from_secs(2)).unwrap() {
+        Ok(n) => assert_eq!(n, 0),
+        Err(e) => assert_eq!(e.kind(), std::io::ErrorKind::NotFound),
+    }
+    thread.join().unwrap();
+    assert!(!path.exists());
 }
