@@ -128,7 +128,11 @@ case "$NET" in
             echo "run-qemu.sh: no virbr0: virsh -c qemu:///system net-start default" >&2
             exit 1
         fi
-        NET_OPTS="-netdev bridge,id=net0,br=virbr0" ;;
+        # NixOS keeps setuid programs out of packages: QEMU's own default
+        # helper can't make the tap device there, this wrapper can.
+        HELPER=/run/wrappers/bin/qemu-bridge-helper
+        NET_OPTS="-netdev bridge,id=net0,br=virbr0"
+        [ ! -x "$HELPER" ] || NET_OPTS="$NET_OPTS,helper=$HELPER" ;;
     host)   NET_OPTS="-netdev passt,id=net0,tcp-ports=all,udp-ports=all" ;;
     user)   NET_OPTS="-netdev user,id=net0" ;;
     *)      echo "run-qemu.sh: --net is user, bridge or host, not $NET" >&2; exit 2 ;;
