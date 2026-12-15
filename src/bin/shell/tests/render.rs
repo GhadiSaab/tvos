@@ -282,7 +282,12 @@ fn back_hides_the_player_controls_while_paused() {
 
 /// Where `colour` is first found along row `y`.
 fn find(png_path: &Path, y: u32, colour: [u8; 3]) -> Option<u32> {
-    (0..1920).find(|&x| pixel(png_path, x, y) == colour)
+    let rgb = pixels(png_path);
+    let start = y as usize * 1920 * 3;
+    rgb[start..start + 1920 * 3]
+        .chunks_exact(3)
+        .position(|pixel| pixel == colour)
+        .map(|x| x as u32)
 }
 
 #[test]
