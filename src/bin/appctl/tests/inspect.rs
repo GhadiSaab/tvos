@@ -2,6 +2,8 @@
 //! the manifest, the signature and the config blob only, and says whether
 //! the signature verifies with the repository's key.
 
+#![cfg(feature = "signing")]
+
 use std::process::Command;
 use matte_oci::testing::TestRegistry;
 

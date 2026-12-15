@@ -174,13 +174,47 @@ pub fn run(
         }
         "logs" => {
             let id = one()?;
-            let p = format!("/run/log/app-{id}.log");
+            if !matte_app_manifest::valid_id(&id) {
+                return Err("invalid app id".into());
+            }
+            let name = format!("app-{id}.log");
+            let mut p = std::env::var_os("MATTE_LOG_DIR")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|| "/run/log".into())
+                .join(&name);
+            // The serial console doesn't inherit appd's environment. Only
+            // consult persistent logs on a development boot.
+            if !p.exists() && std::env::var_os("MATTE_LOG_DIR").is_none() {
+                let cmdline = std::fs::read_to_string("/proc/cmdline").unwrap_or_default();
+                if cmdline.split_whitespace().any(|arg| arg == "matte.dev") {
+                    let root = Path::new("/data/log");
+                    if let Ok(marker) = std::fs::read_to_string(root.join("latest")) {
+                        if let Some(dir) = boot_dir(&marker) {
+                            p = root.join(dir).join(name);
+                        }
+                    }
+                }
+            }
             print!(
                 "{}",
-                std::fs::read_to_string(&p).map_err(|e| format!("{p}: {e}"))?
+                std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?
             );
         }
         _ => return Err(format!("unknown command {cmd}")),
     }
     Ok(true)
+}
+
+fn boot_dir(marker: &str) -> Option<&str> {
+    let dir = marker.trim();
+    let n = dir.strip_prefix("boot-")?;
+    (!n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())).then_some(dir)
+}
+
+#[test]
+fn development_log_marker() {
+    assert_eq!(boot_dir("boot-12\n"), Some("boot-12"));
+    for invalid in ["boot-", "boot-1/../other", "/tmp", "boot-1\nboot-2"] {
+        assert_eq!(boot_dir(invalid), None);
+    }
 }
