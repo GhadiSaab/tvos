@@ -70,6 +70,18 @@ Lunar Lake and newer need the `xe` driver, which this board doesn't
 include. The image carries no `/lib/firmware`: what isn't built in can't
 load.
 
+### Laptop speakers
+
+The HP EliteBook 840 G10 uses an ALC245 codec and two CS35L41 amplifiers
+on Intel LPSS SPI. The kernel includes the speaker protection firmware
+and tuning for codec subsystem 103c:8b45. Other subsystem IDs may need
+their own tuning. The Tiger Lake pin controller provides the GPIO interrupt
+for the amplifiers on this Raptor Lake machine.
+
+To check on hardware, boot the development image, look for both CS35L41
+channels bound with firmware enabled in the kernel log, then play stereo
+audio at low volume and check both speakers and the headphone jack.
+
 ## Not covered
 
 - Wi-Fi cards from other makers (Realtek, MediaTek, Qualcomm), Intel cards

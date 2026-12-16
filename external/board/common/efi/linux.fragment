@@ -43,8 +43,8 @@ CONFIG_SATA_AHCI=y
 # through the classic HD-Audio codec drivers. On Intel DSP platforms
 # (Meteor Lake and others) the legacy driver takes the controller because
 # SOF isn't built (no DSP firmware); the jack works, digital mics don't.
-# Laptop speakers behind smart amplifiers (Cirrus CS35L41, TI TAS2781)
-# are not covered. The HDMI codec driver exposes the ELD (what the TV or
+# Boards add their own smart amplifier support (Intel: SPI CS35L41).
+# The HDMI codec driver exposes the ELD (what the TV or
 # receiver decodes); its vendor part is per board. ---
 CONFIG_SND_HDA_CODEC_REALTEK=y
 CONFIG_SND_HDA_CODEC_ALC260=y

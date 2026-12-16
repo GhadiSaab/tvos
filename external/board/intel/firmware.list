@@ -159,3 +159,7 @@ rtl_nic/rtl8153b-2.fw
 rtl_nic/rtl8153c-1.fw
 rtl_nic/rtl8156a-2.fw
 rtl_nic/rtl8156b-2.fw
+
+# HP EliteBook 840 G10 (HDA subsystem 103c:8b45), speaker protection.
+cirrus/cs35l41-dsp1-spk-prot-103c8b45.wmfw
+cirrus/cs35l41-dsp1-spk-prot-103c8b45.bin
