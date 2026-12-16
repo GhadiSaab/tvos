@@ -178,6 +178,10 @@ struct tav_open_opts {
     int no_software_all;
     const char *const *no_software;
     int n_no_software;
+    /* Read at most this many bytes to learn what the streams are; 0:
+     * FFmpeg's default (5 MB, or 5 s of sound: too long to wait for a source
+     * made in real time). */
+    int probe_bytes;
 };
 
 /* The video can't be decoded but by the CPU, and the options keep the CPU

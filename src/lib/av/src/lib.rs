@@ -80,6 +80,7 @@ struct RawOpenOpts {
     no_software_all: c_int,
     no_software: *const *const c_char,
     n_no_software: c_int,
+    probe_bytes: c_int,
 }
 
 /// `TAV_ENOSOFTWARE` (tav.h): the CPU would decode the video, and must not.
@@ -646,6 +647,9 @@ pub struct OpenOptions {
     /// With `hwaccel`: video the CPU may decode when no hardware decoder
     /// takes it. Without, the CPU decodes everything.
     pub software_video: SoftwareVideo,
+    /// Read at most this many bytes to learn what the streams are, for a
+    /// source made in real time. None: FFmpeg's default, up to 5 s of sound.
+    pub probe_bytes: Option<u32>,
 }
 
 impl Default for OpenOptions {
@@ -658,6 +662,7 @@ impl Default for OpenOptions {
             audio: true,
             protocols: None,
             software_video: SoftwareVideo::Allowed,
+            probe_bytes: None,
         }
     }
 }
@@ -877,6 +882,7 @@ impl Media {
                 no_software.as_ptr()
             },
             n_no_software: no_software.len() as c_int,
+            probe_bytes: o.probe_bytes.unwrap_or(0) as c_int,
         };
         let mut err = [0 as c_char; 256];
         let t = unsafe { tav_open_ex(url, io, &raw, err.as_mut_ptr(), err.len() as c_int) };

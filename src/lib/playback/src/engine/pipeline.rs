@@ -115,6 +115,19 @@ pub(super) struct Pipeline {
     subtitles_changed: bool,
 }
 
+/// What is read of an app's live sound before it plays: its header says all
+/// there is to know. About 0.2 s of 44.1 kHz stereo.
+const LIVE_WAV_PROBE: u32 = 32 << 10;
+
+/// An app's own sound (decision 0041): a WAV written into a pipe as it plays.
+fn is_live_wav(spec: &SourceSpec) -> bool {
+    use std::os::unix::fs::FileTypeExt;
+    spec.format.as_deref() == Some("wav")
+        && !is_remote(&spec.uri)
+        && std::fs::metadata(spec.uri.strip_prefix("file://").unwrap_or(&spec.uri))
+            .is_ok_and(|m| m.file_type().is_fifo())
+}
+
 /// A source opened as the consumer says. `video` and `audio`: use that
 /// stream of it.
 fn open_part(
@@ -135,6 +148,7 @@ fn open_part(
         } else {
             matte_av::SoftwareVideo::Allowed
         },
+        probe_bytes: is_live_wav(spec).then_some(LIVE_WAV_PROBE),
     };
     if is_remote(&spec.uri) {
         let stream = Stream::open(&spec.uri, spec.headers.clone(), closed.clone())?;
@@ -1312,6 +1326,24 @@ mod tests {
         assert!(Pipeline::custom(bad, Arc::new(|| false)).is_err());
     }
 
+    /// The header an app writes: 44.1 kHz stereo S16, of no known length.
+    fn live_wav_header() -> [u8; 44] {
+        let mut h = [0u8; 44];
+        h[0..4].copy_from_slice(b"RIFF");
+        h[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+        h[8..16].copy_from_slice(b"WAVEfmt ");
+        h[16..20].copy_from_slice(&16u32.to_le_bytes());
+        h[20..22].copy_from_slice(&1u16.to_le_bytes());
+        h[22..24].copy_from_slice(&2u16.to_le_bytes());
+        h[24..28].copy_from_slice(&44_100u32.to_le_bytes());
+        h[28..32].copy_from_slice(&176_400u32.to_le_bytes());
+        h[32..34].copy_from_slice(&4u16.to_le_bytes());
+        h[34..36].copy_from_slice(&16u16.to_le_bytes());
+        h[36..40].copy_from_slice(b"data");
+        h[40..44].copy_from_slice(&u32::MAX.to_le_bytes());
+        h
+    }
+
     /// An app's audio stream (decision 0041): a WAV header then samples,
     /// written into a pipe as the app makes them, read as a sound-only
     /// custom input with no length. It opens on the header and a little
@@ -1328,19 +1360,7 @@ mod tests {
         let writer = std::thread::spawn(move || {
             use std::io::Write;
             let mut f = std::fs::OpenOptions::new().write(true).open(p).unwrap();
-            let mut h = [0u8; 44];
-            h[0..4].copy_from_slice(b"RIFF");
-            h[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
-            h[8..16].copy_from_slice(b"WAVEfmt ");
-            h[16..20].copy_from_slice(&16u32.to_le_bytes());
-            h[20..22].copy_from_slice(&1u16.to_le_bytes());
-            h[22..24].copy_from_slice(&2u16.to_le_bytes());
-            h[24..28].copy_from_slice(&44_100u32.to_le_bytes());
-            h[28..32].copy_from_slice(&176_400u32.to_le_bytes());
-            h[32..34].copy_from_slice(&4u16.to_le_bytes());
-            h[34..36].copy_from_slice(&16u16.to_le_bytes());
-            h[36..40].copy_from_slice(b"data");
-            h[40..44].copy_from_slice(&u32::MAX.to_le_bytes());
+            let h = live_wav_header();
             f.write_all(&h).unwrap();
             // One second, in pieces of 100 ms, as an app would.
             let piece = vec![0x10u8; 17_640];
@@ -1385,6 +1405,53 @@ mod tests {
             (900_000..=1_000_000).contains(&last),
             "a second of it: last at {last}"
         );
+    }
+
+    /// The same stream made in real time (music): it opens on a little of
+    /// it, not on the seconds FFmpeg would read of a file. An app restarts
+    /// its stream at each skip and seek, so that wait would be silence.
+    #[test]
+    fn an_apps_audio_stream_opens_at_once() {
+        let dir = std::env::temp_dir().join(format!("matte-pipeline-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("realtime.wav");
+        let _ = std::fs::remove_file(&path);
+        let c = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        let p = path.clone();
+        let writer = std::thread::spawn(move || {
+            use std::io::Write;
+            let mut f = std::fs::OpenOptions::new().write(true).open(p).unwrap();
+            f.write_all(&live_wav_header()).unwrap();
+            // Until the player closes it, 8 s at most.
+            for _ in 0..80 {
+                if f.write_all(&[0x10u8; 17_640]).is_err() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        });
+        let input = CustomInput {
+            live: true,
+            audio: vec![AudioSpec {
+                source: SourceSpec {
+                    format: Some("wav".into()),
+                    ..SourceSpec::new(path.to_string_lossy())
+                },
+                language: None,
+                title: None,
+                default: true,
+            }],
+            ..Default::default()
+        };
+        let t = std::time::Instant::now();
+        let mut p = Pipeline::custom(input, Arc::new(|| false)).expect("opens");
+        let took = t.elapsed();
+        assert_eq!(p.set_audio_output(44_100, 2, 16).unwrap(), 2);
+        assert!(matches!(p.next_frame(), Ok(Frame::Audio(_))));
+        drop(p);
+        writer.join().unwrap();
+        assert!(took < Duration::from_millis(1500), "opened after {took:?}");
     }
 
     /// An app-fed stream, as Cobalt's punch-out

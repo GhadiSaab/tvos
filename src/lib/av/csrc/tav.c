@@ -617,6 +617,8 @@ tav *tav_open_ex(const char *url, const struct tav_io *io, const struct tav_open
         snprintf(fr, sizeof fr, "%d/%d", o->fps_num, o->fps_den);
         av_dict_set(&dict, "framerate", fr, 0);
     }
+    if (o->probe_bytes > 0)
+        av_dict_set_int(&dict, "probesize", o->probe_bytes, 0);
     /* A path must not lead the demuxer elsewhere (a playlist naming URLs or
      * other files' protocols): only what the caller allows. */
     if (!io && o->protocols && *o->protocols)
