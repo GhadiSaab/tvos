@@ -61,3 +61,7 @@ fits the stage and applies it to the video layer. The default is full screen.
 Only streams that request bounds receive the optional `dropped_frames`
 count on progress events. This keeps the event format unchanged for older
 clients that reject unknown fields.
+
+While a foreground app plays video, each advance in playback position
+resets the screen saver timer. Paused or stalled video and audio-only
+streams let the timer run. The separate sleep timer still applies.

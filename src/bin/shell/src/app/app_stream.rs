@@ -36,6 +36,17 @@ pub(super) struct AppStream {
     position_ms: u64,
 }
 
+impl AppStream {
+    /// App streams consume their own player events, so the regular player's
+    /// watching() check cannot see them. Only moving video counts as activity.
+    fn progress(&mut self, position_ms: u64, paused: bool, now: Instant, last_input: &mut Instant) {
+        if self.video && self.playing && !paused && position_ms > self.position_ms {
+            *last_input = now;
+        }
+        self.position_ms = position_ms;
+    }
+}
+
 /// The player's input for an app's stream.
 pub(super) fn stream_input(
     video: Option<&str>,
@@ -263,7 +274,7 @@ impl Shell {
                 paused,
                 title,
             } if *title == s.title || *title == 0 => {
-                s.position_ms = *position_ms;
+                s.progress(*position_ms, *paused, Instant::now(), &mut self.last_input);
                 let generation = s.generation;
                 let dropped_frames = if s.video && s.bounds.is_some() {
                     self.host.video_totals().map(|t| t.dropped)
@@ -297,6 +308,39 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_advancing_app_video_defers_the_screen_saver() {
+        let start = Instant::now();
+        let mut last = start;
+        let mut s = AppStream {
+            generation: 1,
+            title: 1,
+            paths: vec![],
+            playing: true,
+            opened: true,
+            video: true,
+            bounds: None,
+            position_ms: 0,
+        };
+        let timeout = Duration::from_secs(600);
+        for sec in (10..=2400).step_by(10) {
+            let now = start + Duration::from_secs(sec);
+            assert!(now.duration_since(last) < timeout);
+            s.progress(sec * 1000, false, now, &mut last);
+        }
+        let end = last;
+        let later = end + timeout;
+        s.progress(2_400_000, false, later, &mut last); // stalled
+        s.progress(2_401_000, true, later, &mut last); // paused by the player
+        s.playing = false;
+        s.progress(2_402_000, false, later, &mut last); // pending pause
+        s.playing = true;
+        s.video = false;
+        s.progress(2_403_000, false, later, &mut last); // audio only
+        assert_eq!(last, end);
+        assert!(later.duration_since(last) >= timeout);
+    }
 
     #[test]
     fn the_stream_is_ivf_video_and_adts_sound_on_one_timeline() {
