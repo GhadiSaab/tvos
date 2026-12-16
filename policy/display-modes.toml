@@ -43,12 +43,17 @@ ui = [
 [[playback]]
 width = 3840
 height = 2160
-refresh = [23.976, 24.0, 25.0, 29.97, 30.0, 50.0, 59.94, 60.0]
+refresh = [23.976, 24.0, 25.0, 29.97, 30.0, 50.0, 59.94, 60.0, 119.88, 120.0]
+
+[[playback]]
+width = 2560
+height = 1440
+refresh = [23.976, 24.0, 25.0, 29.97, 30.0, 50.0, 59.94, 60.0, 119.88, 120.0]
 
 [[playback]]
 width = 1920
 height = 1080
-refresh = [23.976, 24.0, 25.0, 29.97, 30.0, 50.0, 59.94, 60.0]
+refresh = [23.976, 24.0, 25.0, 29.97, 30.0, 50.0, 59.94, 60.0, 119.88, 120.0]
 
 [refresh_matching]
 # How far a mode's refresh may be from the content rate to count as a match,

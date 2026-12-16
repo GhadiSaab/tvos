@@ -5,7 +5,9 @@
   (removed: the box adapts to whatever plays). Old settings files that say
   `film-only` read as Always.
 * Exact match first: 23.976 content gets 23.976 Hz, never 24.
-* Integer multiples are accepted if no exact match (50 Hz for 25 fps).
+* Without an exact match, try integer multiples from two through five,
+  lowest first. At 1080p, 1440p and 2160p this includes 120 Hz for 24 fps
+  and 119.88 Hz for 23.976 fps when the display offers them.
 * Resolution changes for playback only upward (issue #95,
   `[resolution_matching]` in display-modes.toml): a video larger than the
   UI's mode (a 2160p film with the UI at 1080p, chosen in Settings or
