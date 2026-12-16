@@ -59,14 +59,17 @@ impl Mode {
 
 /// Mode for the UI at boot, as the policy decides it on its own ("Auto").
 ///
-/// With `keep_firmware_mode`, the mode already on screen wins if the policy
-/// accepts it: changing modes blanks the TV for seconds. Otherwise the first
-/// policy `ui` entry that the TV offers.
+/// A matching `native_ui` entry wins first. Otherwise keep an accepted
+/// firmware mode if requested, then try the UI list in order.
 pub fn choose_auto_ui_mode(
     policy: &DisplayPolicy,
     offered: &[Mode],
     current: Option<Mode>,
+    native: Option<(u32, u32)>,
 ) -> Option<Mode> {
+    if let Some(panel) = native_ui_mode(policy, offered, native) {
+        return Some(panel);
+    }
     if policy.keep_firmware_mode {
         if let Some(cur) = current {
             if policy.accepts_ui(cur.width, cur.height, cur.refresh) {
@@ -74,8 +77,32 @@ pub fn choose_auto_ui_mode(
             }
         }
     }
+    first_offered(&policy.ui, offered)
+}
+
+/// A monitor may accept input larger than its panel. Only trust the
+/// preferred size when it also offers a rate listed for native use.
+pub fn native_ui_mode(
+    policy: &DisplayPolicy,
+    offered: &[Mode],
+    native: Option<(u32, u32)>,
+) -> Option<Mode> {
+    let size = native?;
+    first_offered(
+        policy
+            .native_ui
+            .iter()
+            .filter(|m| (m.width, m.height) == size),
+        offered,
+    )
+}
+
+fn first_offered<'a>(
+    modes: impl IntoIterator<Item = &'a matte_policy::ModeSpec>,
+    offered: &[Mode],
+) -> Option<Mode> {
     let tol = matte_policy::UI_REFRESH_TOLERANCE_HZ;
-    policy.ui.iter().find_map(|want| {
+    modes.into_iter().find_map(|want| {
         let candidates = offered
             .iter()
             .filter(|m| m.width == want.width && m.height == want.height);
@@ -107,7 +134,7 @@ pub fn auto_or_native(
     offered: &[Mode],
     current: Option<Mode>,
 ) -> Option<Mode> {
-    choose_auto_ui_mode(policy, offered, current).or_else(|| native_mode(offered))
+    choose_auto_ui_mode(policy, offered, current, None).or_else(|| native_mode(offered))
 }
 
 /// Mode for the UI: the automatic choice, or the user's resolution and
@@ -124,6 +151,15 @@ pub fn choose_ui_mode(
     preferred_hz: Option<f64>,
 ) -> Option<Mode> {
     let auto = auto_or_native(policy, offered, current)?;
+    apply_preferences(offered, auto, preferred_size, preferred_hz)
+}
+
+pub(crate) fn apply_preferences(
+    offered: &[Mode],
+    auto: Mode,
+    preferred_size: Option<(u32, u32)>,
+    preferred_hz: Option<f64>,
+) -> Option<Mode> {
     let size = preferred_size
         .filter(|&s| offered.iter().any(|m| m.size() == s))
         .unwrap_or(auto.size());
@@ -375,6 +411,28 @@ mod tests {
     }
 
     #[test]
+    fn native_panel_and_manual_override() {
+        let p = policy();
+        let panel = Mode::new(2560, 1440, 59.9986);
+        let uhd = Mode::new(3840, 2160, 60.0);
+        let fast = Mode::new(2560, 1440, 120.0);
+        let offered = [uhd, panel, fast];
+        let auto = choose_auto_ui_mode(&p, &offered, Some(uhd), Some(panel.size())).unwrap();
+        assert_eq!(auto, panel);
+        assert_eq!(
+            apply_preferences(&offered, auto, None, Some(120.0)),
+            Some(fast)
+        );
+        assert_eq!(
+            apply_preferences(&offered, auto, Some(uhd.size()), None),
+            Some(uhd)
+        );
+        assert_eq!(choose_auto_ui_mode(&p, &offered, None, None), Some(uhd));
+        assert_eq!(native_ui_mode(&p, &offered, Some(uhd.size())), None);
+        assert_eq!(native_ui_mode(&p, &[uhd, fast], Some(panel.size())), None);
+    }
+
+    #[test]
     fn keeps_acceptable_firmware_mode() {
         let cur = Mode::new(1920, 1080, 60.0);
         assert_eq!(
@@ -580,7 +638,7 @@ mod tests {
             Mode::new(1366, 768, 40.0),
             Mode::new(1024, 768, 60.0),
         ];
-        assert_eq!(choose_auto_ui_mode(&policy(), &panel, None), None);
+        assert_eq!(choose_auto_ui_mode(&policy(), &panel, None, None), None);
         assert_eq!(
             choose_ui_mode(&policy(), &panel, None, None, None),
             Some(Mode::new(1366, 768, 60.02))
